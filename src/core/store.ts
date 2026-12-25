@@ -3,7 +3,7 @@
  * この3つは暗号化して置く。鍵は setKey で受け取り、それまでは読み書きできない。
  * 送信待ちは1件ずつ別に持つので、2つの画面で同時に足しても、片方が消えることはない。
  */
-import { seal, unseal, type Box, type LockRecord, type Session } from "./lock";
+import { seal, unseal, type Box, type LockRecord, type PasskeyRecord, type Session } from "./lock";
 import type { LedgerKind } from "./schema";
 import type { Copy, Operation } from "./sync/model";
 
@@ -24,6 +24,7 @@ interface Values {
 /** 暗号化しないもの。どれも台帳の中身を含まない */
 interface Plain {
   lock: LockRecord;
+  passkey: PasskeyRecord;
   session: Session;
   halted: boolean;
 }
@@ -136,6 +137,20 @@ export const plain = {
       };
     });
     return won;
+  },
+  /** 鍵が変わったとき。残っているものを新しい鍵で書き直す。前の鍵を包んだパスキーは使えなくなる。 */
+  async rekey(record: LockRecord, k: CryptoKey): Promise<void> {
+    const names = ["link", "copy/funds", "copy/stock"] as const;
+    const [old, oldOps] = await Promise.all([Promise.all(names.map((n) => store.get(n))), store.ops()]);
+    const boxes = await Promise.all(old.map((v) => (v === undefined ? null : seal(k, v))));
+    const sealed = await Promise.all(oldOps.map(async (o) => ({ id: o.id, box: await seal(k, o) })));
+    await run<void>("readwrite", ({ kv, ops }) => {
+      kv.put(record, "lock");
+      kv.delete("session");
+      kv.delete("passkey");
+      names.forEach((n, i) => boxes[i] && kv.put(boxes[i], n));
+      sealed.forEach((o) => ops.put(o));
+    });
   },
   /** パスワードを忘れたとき。この端末に残したものを全部消す。 */
   wipe: () =>

@@ -10,6 +10,7 @@ export const config = {
   googleRedirectUri: `${origin}/`,
   driveScope: "https://www.googleapis.com/auth/drive.file",
   folderName: "ラボ台帳",
+  masterName: "アプリのパスワード（消すと決め直しになります）",
   ledgers: {
     funds: "ラボ台帳 研究費と備品",
     stock: "ラボ台帳 試薬と消耗品",

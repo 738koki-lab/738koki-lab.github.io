@@ -53,7 +53,7 @@ export class FakeGoogle {
   }
   addFile(mark: string, name = mark): string {
     const id = `file-${this.files.size + 1}`;
-    const spread = mark !== "folder";
+    const spread = mark !== "folder" && mark !== "lock";
     this.files.set(id, {
       id,
       name,
@@ -89,19 +89,21 @@ export class FakeGoogle {
     const id = /\/files\/([^/]+)$/.exec(url.pathname)?.[1];
     if (id) {
       const file = this.files.get(id);
+      if (file && method === "PATCH") Object.assign(file.appProperties, (JSON.parse(body) as { appProperties: object }).appProperties);
       return file ? ok({ trashed: file.trashed }) : error(404);
     }
     if (method === "POST") {
       const given = JSON.parse(body) as { name: string; mimeType: string; appProperties: Record<string, string>; parents?: string[] };
       if (given.parents?.some((p) => !this.files.has(p))) return error(404);
       const created = this.addFile(given.appProperties["labLedger"]!, given.name);
-      Object.assign(this.files.get(created)!, { mimeType: given.mimeType, parents: given.parents ?? [] });
+      if (Object.entries(given.appProperties).some(([k, v]) => new TextEncoder().encode(k + v).length > 124)) return error(400); // 本物の上限
+      Object.assign(this.files.get(created)!, { mimeType: given.mimeType, parents: given.parents ?? [], appProperties: given.appProperties });
       return ok({ id: created });
     }
     const mark = /^appProperties has \{ key='labLedger' and value='(\w+)' \} and trashed=false$/.exec(url.searchParams.get("q") ?? "")?.[1];
     if (!mark) return error(400);
-    const files = [...this.files.values()].filter((f) => !f.trashed && f.appProperties["labLedger"] === mark).sort((a, b) => b.modified - a.modified);
-    return ok({ files: files.map((f) => ({ id: f.id, name: f.name, modifiedTime: new Date(f.modified).toISOString() })) });
+    const files = [...this.files.values()].filter((f) => !f.trashed && f.appProperties["labLedger"] === mark).sort((a, b) => (url.searchParams.get("orderBy") === "createdTime" ? a.modified - b.modified : b.modified - a.modified));
+    return ok({ files: files.map((f) => ({ id: f.id, name: f.name, modifiedTime: new Date(f.modified).toISOString(), appProperties: f.appProperties })) });
   }
 
   private sheets(method: string, url: URL, body: string): Reply {

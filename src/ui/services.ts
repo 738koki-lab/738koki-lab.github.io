@@ -1,13 +1,14 @@
 /** アプリ全体で1つだけ持つもの。トークン、同期、自動のつなぎ直し、定期の読み込み。 */
 import { useSyncExternalStore } from "react";
-import { createRequest } from "../core/google/http";
+import { ApiError, createRequest, type ApiErrorCode } from "../core/google/http";
 import { authorizeByRedirect, authorizeInPopup, authorizeSilently, cancelSilent, OAuthError, type AccessToken, type OAuthErrorCode, type ReturnResult } from "../core/google/oauth";
+import { Drive } from "../core/google/drive";
 import { shouldReconnect } from "../core/google/reconnect";
 import { plain, store } from "../core/store";
 import { Engine, type Snapshot } from "../core/sync/engine";
 import { isIPhone, isWide } from "./device";
 import { dialogOpen } from "./dialog";
-import { isUnlocked } from "./lock";
+import { checkMaster, hasLock, isUnlocked, showScreen, unlocked } from "./lock";
 import { nav } from "./nav";
 
 // ---- トークン。メモリーだけに持つ ----
@@ -24,14 +25,17 @@ function setToken(next: AccessToken | null, error: OAuthErrorCode | null = null)
 }
 
 const channel = new BroadcastChannel("lab-ledger");
+const request = createRequest(live, () => setToken(null));
+export const drive = new Drive(request);
 export const engine = new Engine({
-  request: createRequest(live, () => setToken(null)),
+  request,
   store,
   hasToken,
   online: () => navigator.onLine,
   now: Date.now,
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   exclusive: (work) => navigator.locks.request("lab-ledger-google", work) as never,
+  master: (account) => checkMaster(drive, account),
   announce: () => channel.postMessage("changed"),
 });
 channel.onmessage = () => void (isUnlocked() && engine.load());
@@ -53,9 +57,12 @@ export const useConnection = (): Connection =>
     return () => listeners.delete(fn);
   }, readConnection);
 
+/** まだパスワードのない端末で、つなぐのを待っているとき */
+let arrived: (() => void) | null = null;
 async function accept(next: AccessToken): Promise<void> {
   setToken(next);
   await plain.put("halted", false).catch(() => {});
+  if (arrived) return arrived();
   await engine.connect();
 }
 /** Google につなぐ。別ウィンドウを開くため、クリックの処理から直接呼ぶ。iPhone では画面全体を移す。 */
@@ -132,8 +139,33 @@ async function reconnect(justShown: boolean): Promise<boolean> {
 const STOCK_EVERY_MS = 60_000;
 const FUNDS_EVERY_MS = 10 * 60_000;
 
-/** 起動したとき。画面を描いてよくなったら draw を呼ぶ。 */
+/** はじめての端末では、Google につなぎ、台帳のマスターパスワードを確かめてから始める（仕様 3.5）。 */
+async function firstTime(): Promise<void> {
+  let error: ApiErrorCode | null = null;
+  for (;;) {
+    if (!hasToken()) {
+      const token = new Promise<void>((done) => (arrived = done));
+      showScreen({ mode: "connect", error });
+      await token;
+      arrived = null;
+    }
+    showScreen({ mode: "busy" });
+    try {
+      return await checkMaster(drive, await drive.account());
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      error = e.code;
+      setToken(null);
+    }
+  }
+}
+
+/** 起動したとき。台帳を描いてよくなったら draw を呼ぶ。 */
 export async function start(returned: Exclude<ReturnResult, { kind: "popup" }>, draw: () => void): Promise<void> {
+  if (returned.kind === "error") setToken(null, returned.code);
+  else if (returned.kind !== "none" && returned.token) setToken(returned.token);
+  if (await hasLock()) await unlocked();
+  else await firstTime();
   if (returned.kind === "none") {
     // 応答を待つ上限は1.5秒。過ぎたら先に描く。操作を始めれば、移動は取りやめになる
     if (await reconnect(true)) await new Promise((done) => setTimeout(done, 1500));
@@ -141,8 +173,9 @@ export async function start(returned: Exclude<ReturnResult, { kind: "popup" }>, 
   nav.restore();
   await engine.load();
   draw();
-  if (returned.kind === "error") setToken(null, returned.code);
-  else if (returned.kind !== "none" && returned.token) await accept(returned.token);
+  showScreen(null);
+  const ready = live();
+  if (ready) await accept(ready);
 
   let shownAt = Date.now();
   let fundsAt = Date.now();

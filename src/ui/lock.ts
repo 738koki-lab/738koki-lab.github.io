@@ -1,8 +1,36 @@
 /** ロックの状態と、さわらない時間の見張り（仕様 6.7）。 */
-import { changePassword as rewrap, createLock, expired, openLock, type LockRecord } from "../core/lock";
+import { useSyncExternalStore } from "react";
+import { config } from "../config";
+import type { Drive } from "../core/google/drive";
+import type { ApiErrorCode } from "../core/google/http";
+import { changePassword as rewrap, createLock, DEFAULT_MINUTES, expired, fromProps, openLock, toProps, type LockRecord, type Opened } from "../core/lock";
 import { plain, setKey } from "../core/store";
+import { canUsePasskey, openPasskey, registerPasskey } from "./passkey";
 
-export type LockMode = "new" | "locked";
+/** 台帳の代わりに出す画面。null なら台帳を出す */
+export type Screen =
+  /** はじめての端末。先に Google につなぐ */
+  | { mode: "connect"; error: ApiErrorCode | null }
+  | { mode: "busy" }
+  | { mode: "locked"; passkey: boolean }
+  /** new: マスターパスワードを決める / enter: ほかの端末で決めたものを入れる */
+  | { mode: "new" | "enter"; account: string }
+  | { mode: "offer" };
+let screen: Screen | null = null;
+const screens = new Set<() => void>();
+export function showScreen(next: Screen | null): void {
+  screen = next;
+  screens.forEach((fn) => fn());
+}
+export const useScreen = (): Screen | null =>
+  useSyncExternalStore(
+    (fn) => {
+      screens.add(fn);
+      return () => screens.delete(fn);
+    },
+    () => screen,
+  );
+
 const CHECK_MS = 5000;
 const SAVE_MS = 10_000;
 const channel = new BroadcastChannel("lab-ledger-lock");
@@ -12,16 +40,22 @@ let key: CryptoKey | null = null;
 let touchedAt = 0;
 let savedAt = 0;
 let done: (() => void) | null = null;
+/** パスワードを確かめた直後だけ持つ。パスキーを作るかどうかが決まったら捨てる */
+let raw: ArrayBuffer | null = null;
 export const isUnlocked = () => !!key;
 export const lockMinutes = () => record!.minutes;
 
-/** ロックが外れるまで待つ。画面が要るときだけ show を呼ぶ。 */
-export async function unlocked(show: (mode: LockMode) => void): Promise<void> {
+export async function hasLock(): Promise<boolean> {
   record = (await plain.get("lock").catch(() => undefined)) ?? null;
+  return !!record;
+}
+/** ロックが外れるまで待つ。決めた時間の中なら、すぐに終わる。 */
+export async function unlocked(): Promise<void> {
   if (await resume()) return;
+  const passkey = !!(await plain.get("passkey").catch(() => undefined));
   await new Promise<void>((resolve) => {
     done = resolve;
-    show(record ? "locked" : "new");
+    showScreen({ mode: "locked", passkey });
   });
 }
 /** まだ時間が過ぎていなければ、前に外したときの鍵で続ける。過ぎていたら鍵を捨てる。 */
@@ -50,26 +84,107 @@ async function save(): Promise<void> {
   await plain.put("session", { key: key!, touchedAt }).catch(() => {});
 }
 
-/** はじめてのパスワードを決める。ほかの画面が先に決めていたら、開き直す。 */
-export async function setPassword(password: string): Promise<void> {
-  const made = await createLock(password);
-  if (!(await plain.setUp(made.record, made.key))) return location.reload();
-  record = made.record;
-  await enter(made.key);
-  channel.postMessage("open");
-}
 export async function unlock(password: string): Promise<boolean> {
   const opened = await openLock(record!, password);
+  if (!opened) return false;
+  await enter(opened.key);
+  channel.postMessage("open");
+  return true;
+}
+/** この端末のパスキーで開く。クリックの処理から呼ぶ。 */
+export async function unlockWithPasskey(): Promise<boolean> {
+  const saved = await plain.get("passkey");
+  const opened = saved && (await openPasskey(saved));
   if (!opened) return false;
   await enter(opened);
   channel.postMessage("open");
   return true;
 }
-export async function changePassword(current: string, next: string): Promise<boolean> {
-  const made = await rewrap((await plain.get("lock"))!, current, next);
+
+// ---- マスターパスワード ----
+let drive: Drive | null = null;
+let remote: LockRecord | null = null;
+/**
+ * 台帳に触れる前に呼ぶ。この端末の鍵が、ドライブにあるものと同じなら、そのまま進む。
+ * 違えばマスターパスワードを求め、ドライブになければ決めてもらう。
+ */
+export async function checkMaster(from: Drive, account: string): Promise<void> {
+  drive = from;
+  const found = await from.findMaster();
+  const minutes = record?.minutes ?? DEFAULT_MINUTES;
+  remote = found && fromProps(found.props, minutes);
+  if (remote && remote.id === record?.id) {
+    // ほかの端末でパスワードを変えていたら、次からは新しいほうで開く
+    if (toProps(remote).wrapped !== toProps(record!).wrapped) await plain.put("lock", (record = remote));
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    done = resolve;
+    showScreen({ mode: remote ? "enter" : "new", account });
+  });
+}
+/** 決めるか、確かめる。パスワードが違えば false */
+export async function submitMaster(password: string): Promise<boolean> {
+  let opened: Opened | null;
+  let next: LockRecord;
+  if (remote) {
+    next = remote;
+    opened = await openLock(remote, password);
+    if (!opened) return false;
+  } else {
+    const made = await createLock(password);
+    opened = made.opened;
+    next = { ...made.record, minutes: record?.minutes ?? DEFAULT_MINUTES };
+    await drive!.createMaster(config.masterName, config.folderName, toProps(next));
+    remote = next; // 端末への保存に失敗しても、作り直さない
+  }
+  if (record) await plain.rekey(next, opened.key);
+  else if (!(await plain.setUp(next, opened.key))) {
+    location.reload();
+    return true;
+  }
+  record = next;
+  raw = opened.raw;
+  const finish = done;
+  done = null;
+  await enter(opened.key);
+  channel.postMessage("key");
+  done = finish;
+  if (await canUsePasskey()) showScreen({ mode: "offer" });
+  else closeOffer();
+  return true;
+}
+/** パスキーを作るか、あとにするかが決まったあと */
+export function closeOffer(): void {
+  raw = null;
+  showScreen(null);
+  done?.();
+  done = null;
+}
+export async function acceptOffer(): Promise<void> {
+  await plain.put("passkey", await registerPasskey(raw!));
+  closeOffer();
+}
+
+// ---- 設定 ----
+export const hasPasskey = async (): Promise<boolean> => !!(await plain.get("passkey"));
+/** パスワードを確かめて、鍵を取り出しておく。パスキーを作る操作は、このあとのクリックで行う */
+export async function addPasskey(password: string): Promise<boolean> {
+  const opened = await openLock((await plain.get("lock"))!, password);
+  if (!opened) return false;
+  await plain.put("passkey", await registerPasskey(opened.raw));
+  return true;
+}
+export const removePasskey = () => plain.delete("passkey");
+/** ドライブのものを先に変える。違うパスワードなら false。つながっていなければ ApiError になる */
+export async function changePassword(from: Drive, current: string, next: string): Promise<boolean> {
+  const found = await from.findMaster();
+  const now = found && fromProps(found.props, record!.minutes);
+  if (!found || !now || now.id !== record!.id) return location.reload(), false; // ほかの端末で決め直されている
+  const made = await rewrap(now, current, next);
   if (!made) return false;
-  record = made;
-  await plain.put("lock", made);
+  await from.updateMaster(found.file, toProps(made));
+  await plain.put("lock", (record = made));
   return true;
 }
 export async function setLockMinutes(minutes: number): Promise<void> {
@@ -84,15 +199,16 @@ export async function lockNow(): Promise<void> {
   channel.postMessage("lock");
   location.reload();
 }
-/** パスワードを忘れたとき。この端末に残したものを消して、はじめからにする。 */
+/** この端末に残したものを消して、はじめての端末に戻す。台帳とマスターパスワードはドライブに残る。 */
 export async function reset(): Promise<void> {
   await plain.wipe();
   channel.postMessage("lock");
   location.reload();
 }
 
-channel.onmessage = (e: MessageEvent<"open" | "lock">) => {
-  if (e.data === "lock" ? key : !key) {
+channel.onmessage = (e: MessageEvent<"open" | "lock" | "key">) => {
+  // key: 鍵が変わった。どの画面も開き直す
+  if (e.data === "key" || (e.data === "lock" ? key : !key)) {
     key = null; // 閉じる途中で、鍵を保存し直さないように
     document.getElementById("root")!.hidden = true;
     location.reload();

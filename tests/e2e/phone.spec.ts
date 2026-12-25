@@ -1,4 +1,4 @@
-import { connect, expect, nameInLedger, open, setName, test } from "./helpers";
+import { connect, expect, nameInLedger, setName, test } from "./helpers";
 
 test("iPhone は画面全体の移動でつなぎ、メニューから設定を変えられる", async ({ page, google }) => {
   await connect(page);
@@ -18,7 +18,7 @@ test("iPhone の印刷は、ラベルの PDF を共有の画面に渡す", async
       document.body.dataset["shared"] = JSON.stringify([file.name, file.type, head.slice(0, 8), /MediaBox \[0 0 175\.68 82\.08\]/.test(head)]);
     };
   });
-  await open(page);
+  await connect(page);
   await page.getByRole("button", { name: "メニュー" }).click();
   await page.getByRole("button", { name: "設定" }).click();
   await page.getByRole("button", { name: "試し刷りへ" }).click();
@@ -31,8 +31,8 @@ test("カメラが使えなくても、番号で読み取れる", async ({ page 
   await page.addInitScript(() => {
     if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("", "NotAllowedError"));
   });
-  await open(page);
-  await page.getByRole("button", { name: "読み取る" }).click();
+  await connect(page);
+  await page.getByRole("button", { name: "読み取る", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("カメラ");
   await page.getByRole("button", { name: "番号を入力する" }).click();
   await page.getByLabel("番号").fill("51");

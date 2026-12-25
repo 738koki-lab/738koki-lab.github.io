@@ -52,6 +52,8 @@ export interface EngineEnv {
   now(): number;
   sleep(ms: number): Promise<void>;
   exclusive<T>(work: () => Promise<T>): Promise<T>;
+  /** 台帳に触れる前に、マスターパスワードを確かめる */
+  master?(account: string): Promise<void>;
   /** ほかの画面に、保存した内容が変わったことを知らせる */
   announce(): void;
 }
@@ -178,6 +180,7 @@ export class Engine {
       const link = (await this.env.store.get("link")) ?? null;
       this.set({ account });
       if (link && link.account !== account) return this.set({ phase: "account" });
+      await this.withRetry(async () => this.env.master?.(account));
       if (!link) return this.locate(account);
       for (const kind of LEDGER_KINDS) {
         if (await this.withRetry(() => this.drive.isTrashed(link.files[kind]))) throw new ApiError("missing");
