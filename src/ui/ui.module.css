@@ -104,3 +104,12 @@
   .tab[aria-current] { color: var(--ink); font-weight: 600; }
   .scanTab { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 84px; height: 84px; margin: -34px 4px 0; border: 0; border-radius: 26px; background: var(--solid); color: var(--on-solid); font-size: 12px; font-weight: 600; }
 }
+
+/* ロック */
+.lock { min-height: 100dvh; display: grid; place-items: center; padding: calc(24px + var(--top)) 20px calc(24px + var(--bottom)); background: var(--surface); }
+.lockForm { width: min(100%, 360px); display: flex; flex-direction: column; gap: 18px; }
+.lockForm label { display: flex; flex-direction: column; gap: 6px; }
+.lockForm .input { font-size: 16px; }
+.lockForm .text { align-self: center; }
+.lockBrand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 8px; font-size: 24px; font-weight: 700; }
+.select { min-height: 44px; padding: 0 12px; border: 1px solid var(--field); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; }

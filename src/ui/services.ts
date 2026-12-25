@@ -3,10 +3,11 @@ import { useSyncExternalStore } from "react";
 import { createRequest } from "../core/google/http";
 import { authorizeByRedirect, authorizeInPopup, authorizeSilently, cancelSilent, OAuthError, type AccessToken, type OAuthErrorCode, type ReturnResult } from "../core/google/oauth";
 import { shouldReconnect } from "../core/google/reconnect";
-import { store } from "../core/store";
+import { plain, store } from "../core/store";
 import { Engine, type Snapshot } from "../core/sync/engine";
 import { isIPhone, isWide } from "./device";
 import { dialogOpen } from "./dialog";
+import { isUnlocked } from "./lock";
 import { nav } from "./nav";
 
 // ---- トークン。メモリーだけに持つ ----
@@ -33,7 +34,7 @@ export const engine = new Engine({
   exclusive: (work) => navigator.locks.request("lab-ledger-google", work) as never,
   announce: () => channel.postMessage("changed"),
 });
-channel.onmessage = () => void engine.load();
+channel.onmessage = () => void (isUnlocked() && engine.load());
 
 export const useEngine = (): Snapshot => useSyncExternalStore(engine.subscribe, engine.getSnapshot);
 export interface Connection {
@@ -54,7 +55,7 @@ export const useConnection = (): Connection =>
 
 async function accept(next: AccessToken): Promise<void> {
   setToken(next);
-  await store.put("halted", false).catch(() => {});
+  await plain.put("halted", false).catch(() => {});
   await engine.connect();
 }
 /** Google につなぐ。別ウィンドウを開くため、クリックの処理から直接呼ぶ。iPhone では画面全体を移す。 */
@@ -89,7 +90,7 @@ for (const type of ["pointerdown", "keydown", "wheel", "touchmove"])
       if (!departing) return;
       departing = false; // 移り始めた後に操作を始めたら、取りやめる
       cancelSilent();
-      void store.put("halted", false).catch(() => {});
+      void plain.put("halted", false).catch(() => {});
     },
     { capture: true, passive: true },
   );
@@ -97,7 +98,7 @@ for (const type of ["pointerdown", "keydown", "wheel", "touchmove"])
 async function reconnect(justShown: boolean): Promise<boolean> {
   if (departing) return false;
   try {
-    const [link, halted] = await Promise.all([store.get("link"), store.get("halted")]);
+    const [link, halted] = await Promise.all([store.get("link"), plain.get("halted")]);
     const ready = () =>
       shouldReconnect({
         linked: !!link,
@@ -112,9 +113,9 @@ async function reconnect(justShown: boolean): Promise<boolean> {
         now: Date.now(),
       });
     if (!ready()) return false;
-    await store.put("halted", true);
+    await plain.put("halted", true);
     if (!ready()) {
-      await store.put("halted", false);
+      await plain.put("halted", false);
       return false;
     }
     sessionStorage.setItem(TRIED_KEY, String(Date.now()));

@@ -1,6 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { consumeReturn } from "./core/google/oauth";
 import { App } from "./ui/App";
+import { unlocked } from "./ui/lock";
+import { LockScreen } from "./ui/LockScreen";
 import { start } from "./ui/services";
 import { startUpdates } from "./ui/update";
 import "./ui/global.css";
@@ -14,10 +16,7 @@ if (window.top === window.self) {
     root.className = "popup-done";
   } else {
     startUpdates();
-    let drawn = false;
-    void start(returned, () => {
-      if (!drawn) createRoot(root).render(<App />);
-      drawn = true;
-    });
+    const app = createRoot(root);
+    void unlocked((mode) => app.render(<LockScreen mode={mode} />)).then(() => start(returned, () => app.render(<App />)));
   }
 }

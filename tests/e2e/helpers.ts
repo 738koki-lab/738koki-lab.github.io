@@ -72,8 +72,20 @@ export const test = base.extend<{ problems: string[]; google: Google }>({
 });
 export { expect };
 
-export async function connect(page: Page): Promise<void> {
+export const PASSWORD = "ためし1234";
+/** 開いて、はじめてのパスワードを決める */
+export async function open(page: Page): Promise<void> {
   await page.goto("/");
+  await page.getByLabel("パスワード", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("もう一度").fill(PASSWORD);
+  await page.getByRole("button", { name: "このパスワードにする" }).click();
+  await expect(page.getByRole("heading", { name: /月\d+日/ })).toBeVisible();
+}
+/** 長く開いたままにする場面で、先にロックしないようにする */
+export const keepOpen = (page: Page) => page.getByLabel("さわらないときにロックするまで").selectOption("480");
+
+export async function connect(page: Page): Promise<void> {
+  await open(page);
   await page.getByRole("button", { name: "Google ドライブにつなぐ" }).click();
   await expect(page.getByRole("heading", { name: "台帳につながりました" })).toBeVisible();
 }
