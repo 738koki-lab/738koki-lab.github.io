@@ -3,7 +3,7 @@ import { connect, expect, keepOpen, mockGoogle, nameInLedger, open, setName, tes
 
 test("つなぐと台帳ができ、1台で変えた設定がもう1台に出る", async ({ page, google, browser }) => {
   await connect(page);
-  expect(google.api.files.size).toBe(3);
+  expect(google.api.files.size).toBe(4);
   await expect(page.getByRole("button", { name: /\d\d:\d\d に同期しました/ })).toBeVisible();
   await page.getByRole("button", { name: "設定" }).click();
   await setName(page, "〇〇大学の〇〇です。");
@@ -15,7 +15,7 @@ test("つなぐと台帳ができ、1台で変えた設定がもう1台に出る
   await connect(other);
   await other.getByRole("button", { name: "設定" }).click();
   await expect(other.getByText("〇〇大学の〇〇です。")).toBeVisible();
-  expect(google.api.files.size).toBe(3);
+  expect(google.api.files.size).toBe(4);
   await context.close();
 });
 
@@ -77,7 +77,7 @@ test("入力の途中では、自動で移らず、離れる前に確かめる",
 
 test("許可しなければ、わけを出す", async ({ page, google }) => {
   google.deny = true;
-  await open(page);
+  await page.goto("/");
   await page.getByRole("button", { name: "Google ドライブにつなぐ" }).click();
   await expect(page.getByRole("alert")).toContainText("許可されませんでした");
 });
@@ -85,11 +85,10 @@ test("許可しなければ、わけを出す", async ({ page, google }) => {
 test("Sheets API が無効なら、準備の手順を案内する", async ({ page, google }) => {
   google.api.failures.push({ match: /spreadsheets/, status: 403, body: '{"error":{"status":"SERVICE_DISABLED"}}' });
   await open(page);
-  await page.getByRole("button", { name: "Google ドライブにつなぐ" }).click();
   await expect(page.getByRole("alert")).toContainText("有効になっていません");
   await page.getByRole("button", { name: "Google ドライブにつなぐ" }).click();
   await expect(page.getByRole("heading", { name: "台帳につながりました" })).toBeVisible();
-  expect(google.api.files.size).toBe(3);
+  expect(google.api.files.size).toBe(4);
 });
 
 test("台帳がごみ箱にあれば知らせ、戻せば続けられる", async ({ page, google }) => {
@@ -107,7 +106,6 @@ test("同じ台帳が2つあれば選んでもらう", async ({ page, google }) 
   google.api.addFile("funds", "台帳A");
   google.api.addFile("funds", "台帳B");
   await open(page);
-  await page.getByRole("button", { name: "Google ドライブにつなぐ" }).click();
   await expect(page.getByRole("button", { name: "この台帳を使う" })).toBeDisabled();
   await page.getByRole("radio", { name: /台帳A/ }).check();
   await page.getByRole("button", { name: "この台帳を使う" }).click();

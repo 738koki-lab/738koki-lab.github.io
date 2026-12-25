@@ -4,10 +4,11 @@ import { MINUTES } from "../core/lock";
 import { clockJst, dateJst } from "../core/time";
 import { ConnectPanel } from "./ConnectPanel";
 import { confirm, say } from "./dialog";
-import { changePassword, lockMinutes, lockNow, setLockMinutes } from "./lock";
-import { checkNew } from "./LockScreen";
+import { addPasskey, changePassword, hasPasskey, lockMinutes, lockNow, removePasskey, setLockMinutes } from "./lock";
+import { checkNew, reason } from "./LockScreen";
 import { nav } from "./nav";
-import { connect, disconnect, engine, useConnection, useEngine } from "./services";
+import { canUsePasskey, passkeyName } from "./passkey";
+import { connect, disconnect, drive, engine, useConnection, useEngine } from "./services";
 import s from "./ui.module.css";
 import { applyUpdate, checkUpdate, useUpdateReady } from "./update";
 
@@ -176,20 +177,52 @@ function SettingRow({ name, setting, example, multiline }: { name: string; setti
 
 const duration = (minutes: number) => (minutes < 60 ? `${minutes}分` : `${minutes / 60}時間`);
 
+type LockForm = "password" | "passkey" | null;
 function LockSection() {
   const [minutes, setMinutes] = useState(lockMinutes);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<LockForm>(null);
   const [error, setError] = useState("");
-  const change = async (form: HTMLFormElement) => {
+  const [busy, setBusy] = useState(false);
+  const [passkey, setPasskey] = useState<boolean | null>(null);
+  const { connected } = useConnection();
+  useEffect(() => {
+    void Promise.all([hasPasskey(), canUsePasskey()]).then(([has, can]) => setPasskey(has || can ? has : null));
+  }, []);
+  const show = (form: LockForm) => {
+    setError("");
+    setOpen(form);
+  };
+  const submit = async (form: HTMLFormElement) => {
     const data = new FormData(form);
+    const current = String(data.get("current"));
     const next = String(data.get("next"));
-    const wrong = checkNew(next, String(data.get("again")));
+    const wrong = open === "password" ? checkNew(next, String(data.get("again"))) : "";
     setError(wrong);
     if (wrong) return;
-    if (!(await changePassword(String(data.get("current")), next))) return setError("いまのパスワードが違います。");
-    setOpen(false);
-    say("パスワードを変えました");
+    setBusy(true);
+    try {
+      if (!(open === "password" ? await changePassword(drive, current, next) : await addPasskey(current))) setError("いまのパスワードが違います。");
+      else {
+        if (open === "passkey") setPasskey(true);
+        say(open === "password" ? "マスターパスワードを変えました" : `${passkeyName} で開けるようにしました`);
+        setOpen(null);
+      }
+    } catch (e) {
+      setError(reason(e));
+    }
+    setBusy(false);
   };
+  const stop = async () => {
+    if (!(await confirm({ title: `${passkeyName} で開くのをやめますか`, body: "この端末では、マスターパスワードで開くようになります。", action: "使うのをやめる" }))) return;
+    await removePasskey();
+    setPasskey(false);
+  };
+  const field = (name: string, label: string, kind: "current-password" | "new-password") => (
+    <label>
+      {label}
+      <input name={name} type="password" className={s.input} autoComplete={kind} autoFocus={name === "current"} required />
+    </label>
+  );
   return (
     <section className={s.section}>
       <h2>ロック</h2>
@@ -211,51 +244,49 @@ function LockSection() {
           ))}
         </select>
       </label>
-      {open ? (
+      {passkey !== null && (
+        <div className={s.row}>
+          <span>{passkeyName} で開く</span>
+          <button className={s.text} onClick={() => (passkey ? void stop() : show("passkey"))}>
+            {passkey ? "使うのをやめる" : "使う"}
+          </button>
+        </div>
+      )}
+      <div className={s.row}>
+        <span>マスターパスワード</span>
+        <span className={s.value}>
+          {connected ? null : "つながっているときに変えられます"}
+          <button className={s.text} disabled={!connected} onClick={() => show("password")}>
+            パスワードを変える
+          </button>
+        </span>
+      </div>
+      {open && (
         <form
+          key={open}
           className={s.edit}
           onSubmit={(e) => {
             e.preventDefault();
-            void change(e.currentTarget);
+            void submit(e.currentTarget);
           }}
         >
-          <label>
-            いまのパスワード
-            <input name="current" type="password" className={s.input} autoComplete="current-password" autoFocus required />
-          </label>
-          <label>
-            新しいパスワード
-            <input name="next" type="password" className={s.input} autoComplete="new-password" required />
-          </label>
-          <label>
-            もう一度
-            <input name="again" type="password" className={s.input} autoComplete="new-password" required />
-          </label>
+          {field("current", "いまのパスワード", "current-password")}
+          {open === "password" && field("next", "新しいパスワード", "new-password")}
+          {open === "password" && field("again", "もう一度", "new-password")}
           {error && (
             <p role="alert" className={s.warn}>
               {error}
             </p>
           )}
           <div className={s.actions}>
-            <button className={s.solid}>変える</button>
-            <button type="button" className={s.quiet} onClick={() => setOpen(false)}>
+            <button className={s.solid} disabled={busy}>
+              {open === "password" ? "変える" : `${passkeyName} を使う`}
+            </button>
+            <button type="button" className={s.quiet} onClick={() => setOpen(null)}>
               やめる
             </button>
           </div>
         </form>
-      ) : (
-        <div className={s.row}>
-          <span>この端末のパスワード</span>
-          <button
-            className={s.text}
-            onClick={() => {
-              setError("");
-              setOpen(true);
-            }}
-          >
-            パスワードを変える
-          </button>
-        </div>
       )}
       <div className={s.row}>
         <span>席を離れるとき</span>

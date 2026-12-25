@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Page } from "@playwright/test";
 import decodeQR from "qr/decode.js";
-import { expect, open, test } from "./helpers";
+import { connect, expect, test, mockGoogle } from "./helpers";
 
 /** 画面に出ているラベルの画素 */
 const pixels = async (page: Page) => {
@@ -22,7 +22,7 @@ const pixels = async (page: Page) => {
   return { ...got, data: Uint8ClampedArray.from(got.data) };
 };
 const openLabel = async (page: Page) => {
-  await open(page);
+  await connect(page);
   await page.getByRole("button", { name: "設定" }).click();
   await page.getByRole("button", { name: "試し刷りへ" }).click();
 };
@@ -83,9 +83,10 @@ test("カメラで読み取ると、知らせて画面を閉じる", async ({ pa
     args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${video}`],
   });
   const context = await browser.newContext({ baseURL: "http://localhost:4173", viewport: { width: 390, height: 844 }, permissions: ["camera"], serviceWorkers: "block" });
+  await mockGoogle(context);
   const phone = await context.newPage();
-  await open(phone);
-  await phone.getByRole("button", { name: "読み取る" }).click();
+  await connect(phone);
+  await phone.getByRole("button", { name: "読み取る", exact: true }).click();
   await expect(phone.getByText("試しのラベルを読み取りました")).toBeVisible({ timeout: 20_000 });
   await expect(phone.getByRole("heading", { name: "ラベルを読み取る" })).toHaveCount(0);
   await browser.close();
@@ -96,7 +97,7 @@ test("写真と番号でも読み取れる。QR コードから開いても番�
   const buffer = await page.getByRole("img", { name: "R00-0000 のラベル" }).screenshot();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  const scan = () => page.getByRole("button", { name: "読み取る" }).click();
+  const scan = () => page.getByRole("button", { name: "読み取る", exact: true }).click();
   await scan();
   await page.locator("input[type=file]").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer });
   await expect(page.getByText("試しのラベルを読み取りました")).toBeVisible();

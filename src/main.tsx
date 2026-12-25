@@ -1,8 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { consumeReturn } from "./core/google/oauth";
 import { App } from "./ui/App";
-import { unlocked } from "./ui/lock";
-import { LockScreen } from "./ui/LockScreen";
+import { LockGate } from "./ui/LockScreen";
 import { start } from "./ui/services";
 import { startUpdates } from "./ui/update";
 import "./ui/global.css";
@@ -17,6 +16,7 @@ if (window.top === window.self) {
   } else {
     startUpdates();
     const app = createRoot(root);
-    void unlocked((mode) => app.render(<LockScreen mode={mode} />)).then(() => start(returned, () => app.render(<App />)));
+    app.render(<LockGate />);
+    void start(returned, () => app.render(<LockGate app={<App />} />));
   }
 }
