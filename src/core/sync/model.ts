@@ -27,7 +27,9 @@ export interface SheetCopy {
 export type Copy = Record<string, SheetCopy>;
 
 export type Change =
-  | { type: "add"; sheet: string; id: string; cells: Cells; number?: { kind: NumberKind; year: number } }
+  | { type: "add"; sheet: string; id: string; cells: Cells; number?: { kind: NumberKind; year: number };
+      /** この品目の在庫が下限を下回り、依頼中のものもないときだけ足す（7.9）。送る直前にも確かめる */
+      unlessStocked?: string }
   | { type: "edit"; sheet: string; id: string; version: number; before: Cells; set: Cells }
   | { type: "setting"; key: string; value: string };
 export interface Part {
@@ -165,12 +167,21 @@ export function resolveConflict(op: Operation, choice: Record<string, "mine" | "
 export const touchedRows = (op: Operation): string[] =>
   op.parts.flatMap((p) => p.changes.map((c) => (c.type === "setting" ? `${p.ledger}/${SETTINGS}/${c.key}` : `${p.ledger}/${c.sheet}/${c.id}`)));
 
+/** 在庫が下限より少なく、まだ依頼していないか */
+export function lowStock(rows: (sheet: string) => Row[], item: string): boolean {
+  const live = (sheet: string) => rows(sheet).filter((r) => !r.bad && !r.cells["削除日時"]);
+  const low = live("品目").find((r) => r.id === item)?.cells["下限"];
+  if (typeof low !== "number" || live("再発注の依頼").some((r) => r.cells["品目ID"] === item && r.cells["状態"] === "依頼中")) return false;
+  return live("消耗品の出入り").filter((r) => r.cells["品目ID"] === item).reduce((a, r) => a + Number(r.cells["増減"] ?? 0), 0) < low;
+}
+
 /** 写しに、送信待ちの操作を重ねる。画面はいつもこれを描く。 */
 export function overlay(copy: Copy, ledger: LedgerKind, ops: Operation[]): Copy {
   const changes = ops.flatMap((op) => op.parts.filter((p) => p.ledger === ledger && !p.done).flatMap((p) => p.changes));
   if (!changes.length) return copy;
   const next: Copy = Object.fromEntries(Object.entries(copy).map(([k, v]) => [k, { ...v, rows: [...v.rows] }]));
   for (const c of changes) {
+    if (c.type === "add" && c.unlessStocked && !lowStock((s) => next[s]?.rows ?? [], c.unlessStocked)) continue;
     const sheet = (next[c.type === "setting" ? SETTINGS : c.sheet] ??= { rows: [], problems: [] });
     const id = c.type === "setting" ? c.key : c.id;
     const at = sheet.rows.findIndex((r) => r.id === id);

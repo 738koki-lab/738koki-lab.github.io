@@ -21,14 +21,14 @@ const FIELDS = [
 ] as const;
 
 export function Vendor() {
-  const { id } = useView();
+  const { id, tab } = useView();
   const row = useBook().vendors.find((v) => v.id === id);
-  return <Editor key={row?.id ?? "new"} row={row} />;
+  return <Editor key={row?.id ?? "new"} row={row} name={tab} />;
 }
-function Editor({ row }: { row: Row | undefined }) {
+function Editor({ row, name: initialName }: { row: Row | undefined; name: string | undefined }) {
   const book = useBook();
   const cell = (c: string) => String(row?.cells[c] ?? "");
-  const [first] = useState(() => ({ name: cell("名前"), way: (cell("注文のしかた") || "メール") as (typeof WAYS)[number], invoice: cell("請求書も要る") === "はい", ...Object.fromEntries(FIELDS.map(([c]) => [c, cell(c)])) }) as { name: string; way: (typeof WAYS)[number]; invoice: boolean } & Record<string, string | boolean>);
+  const [first] = useState(() => ({ name: cell("名前") || (initialName ?? ""), way: (cell("注文のしかた") || "メール") as (typeof WAYS)[number], invoice: cell("請求書も要る") === "はい", ...Object.fromEntries(FIELDS.map(([c]) => [c, cell(c)])) }) as { name: string; way: (typeof WAYS)[number]; invoice: boolean } & Record<string, string | boolean>);
   const [f, setForm] = useState(first);
   const [errors, setErrors] = useState<Record<string, string>>({});
   useGuard(f !== first);

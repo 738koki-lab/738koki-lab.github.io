@@ -61,7 +61,7 @@ export function Scan() {
             gone = true;
             stop();
             navigator.vibrate?.(60);
-            openNumber(number);
+            void openNumber(number);
           })
           .catch(() => {})
           .finally(() => (busy = false));
@@ -100,7 +100,7 @@ export function Scan() {
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const text = decodeQR(ctx.getImageData(0, 0, canvas.width, canvas.height), { effort: Infinity, timeLimit: 3000 });
       const number = parseScanned(text, config.appOrigin);
-      if (number) openNumber(number);
+      if (number) void openNumber(number);
       else setMessage(NOT_OURS);
     } catch {
       setMessage("QR コードが見つかりませんでした。ラベルに近づけて、もう一度撮ってください");
@@ -126,7 +126,7 @@ export function Scan() {
               e.preventDefault();
               const typed = String(new FormData(e.currentTarget).get("number") ?? "");
               const number = parseTyped(typed, fiscalYear(dateJst(Date.now())));
-              if (number) openNumber(number);
+              if (number) void openNumber(number);
               else setMessage("番号の形が違います。例：51、R26-0051、C-0007");
             }}
           >

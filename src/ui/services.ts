@@ -135,6 +135,11 @@ async function reconnect(justShown: boolean): Promise<boolean> {
   }
 }
 
+/** 画面を出さない認可に移っている途中か */
+export const isDeparting = () => departing;
+// 応答を待つ間に別の画面を開いていたら、戻ったときにその画面を出す
+addEventListener("pagehide", () => departing && nav.keep());
+
 // ---- 起動と、定期の読み込み（仕様 3.5、6.2） ----
 const STOCK_EVERY_MS = 60_000;
 const FUNDS_EVERY_MS = 10 * 60_000;

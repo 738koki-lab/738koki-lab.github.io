@@ -108,10 +108,10 @@ test("写真と番号でも読み取れる。QR コードから開いても番�
   await expect(page.getByRole("alert")).toContainText("番号の形が違います");
   await page.getByLabel("番号").fill("c7");
   await page.getByRole("button", { name: "開く" }).click();
-  await expect(page.getByText("C-0007 を読み取りました")).toBeVisible();
+  await expect(page.getByText("C-0007 は、台帳に見つかりません")).toBeVisible();
 
   await page.goto("about:blank");
   await page.goto("/#r26-0051");
-  await expect(page.getByText("R26-0051 を読み取りました")).toBeVisible();
+  await expect(page.getByText("R26-0051 は、台帳に見つかりません")).toBeVisible();
   expect(page.url()).toBe("http://localhost:4173/");
 });

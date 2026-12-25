@@ -190,10 +190,10 @@ test("研究費をごみ箱に入れると支出も一緒に入り、まとめ�
   const a = () => copy["研究費"]!.rows.find((r) => r.id === "A")!;
   run(trashFund(copy, a(), "2026-12-24T10:00:00+09:00"));
   expect([readBook(copy).funds.length, readBook(copy).spends.length, readBook(copy).allocs.length]).toEqual([1, 1, 0]);
-  expect(trashList(copy).map((t) => [t.name, t.with, t.blocked])).toEqual([["A", 1, false], ["先に消した", 0, true]]);
+  expect(trashList({ funds: copy, stock: {} }).map((t) => [t.name, t.with, t.blocked])).toEqual([["A", 1, false], ["先に消した", 0, true]]);
   run(restoreFund(copy, a()));
   expect([readBook(copy).funds.length, readBook(copy).spends.length, readBook(copy).allocs.length]).toEqual([2, 2, 1]);
-  expect(trashList(copy).map((t) => t.blocked)).toEqual([false]);
+  expect(trashList({ funds: copy, stock: {} }).map((t) => t.blocked)).toEqual([false]);
 });
 test("変更は、変わった列だけを送る", () => {
   const r = spend("A", "物品費", 100, { メモ: null });

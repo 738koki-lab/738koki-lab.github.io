@@ -1,14 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { cardDue, editRow, inState, METHODS, missingPapers, monthDay, STATES, statusOf, yen, type Book, type Spend, type State } from "../core/book";
+import { cardDue, editRow, inState, isOrdered, METHODS, missingPapers, monthDay, STATES, statusOf, yen, type Book, type Spend, type State } from "../core/book";
 import { detailTable, summaryTable, toCsv, toXlsx } from "../core/export";
 import { dateJst, fiscalYear, isoJst } from "../core/time";
+import { assetAsk, assetRows, unitPrice } from "../core/stock";
+import { AssetModal } from "./AssetAsk";
 import { ConnectPanel } from "./ConnectPanel";
 import { useWide } from "./device";
 import { confirm } from "./dialog";
 import { Icon } from "./icons";
 import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
-import { Choice, comma, FundName, Modal, Money, save, saveFile, slash, StatusTags, todayJst, useBook, type Option } from "./parts";
+import { Choice, comma, FundName, Modal, Money, save, saveFile, slash, StatusTags, todayJst, useBook, useStock, type Option } from "./parts";
 import { useEngine } from "./services";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
@@ -254,7 +256,7 @@ export function SpendPage() {
 }
 const Gone = () => <p>この記録は、ごみ箱に入っているか、台帳にありません。</p>;
 
-function Panel({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+export function Panel({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !document.querySelector("dialog[open]")) onClose();
@@ -285,7 +287,15 @@ function Detail({ spend: x, book }: { spend: Spend; book: Book }) {
   const cell = (c: string) => x.row.cells[c] ?? null;
   const papers = x.method === "法人カード" ? ["領収書の提出日", ...(book.invoiceVendors.has(x.vendor) || x.invoice ? ["請求書の提出日"] : [])] : [];
   const columns: string[] = [...(x.goods ? ["納品日", ...(x.delivered || x.inspected ? ["検収日"] : [])] : []), ...(x.method === "立替払い" ? ["立替の申請日", "立替の入金日"] : []), ...papers];
-  const setDate = async (column: string, value: string | null) => {
+  const stock = useStock();
+  const [asking, setAsking] = useState<string | null>(null);
+  const managed = stock.items.has(String(cell("品目ID") ?? ""));
+  const input = { price: unitPrice(x), name: x.name, item: x.item };
+  const setDate = async (column: string, value: string | null, asset?: string | null) => {
+    // 備品にするかを、届いたときに一度だけ尋ねる（仕様 7.8）
+    const ask = column === "納品日" && value && !x.delivered && !managed && !book.assets.some((r) => r.cells["支出ID"] === x.id) && assetAsk(input.price, input.name, input.item) !== "mark";
+    if (ask && asset === undefined) return setAsking(value);
+    setAsking(null);
     const set: Record<string, string | number | null> = { [column]: value };
     // 届いた日が、数えている年度と違えば、どちらに数えるかを尋ねる（仕様 7.2）
     const year = value && column === "納品日" ? fiscalYear(value) : x.year;
@@ -294,7 +304,7 @@ function Detail({ spend: x, book }: { spend: Spend; book: Book }) {
       const note = fund && !fund.carries ? "\n3月31日までに届かなかった品を、前の年度の配分で払えるかは、事務に確かめてください。" : "";
       if (await confirm({ title: "どちらの年度に数えますか", body: `届いた日は${year}年度で、この支出は${x.year}年度に数えています。${note}`, action: `${year}年度に数える`, cancel: `${x.year}年度のまま` })) set["年度"] = year;
     }
-    await save(`${x.name}の${column}`, [editRow("購入・支出", x.row, set)]);
+    await save(`${x.name}の${column}`, [editRow("購入・支出", x.row, set), ...(asset ? assetRows({ now: Date.now() }, { ...x, delivered: value }, asset) : [])]);
   };
   const trash = async () => {
     if (!(await confirm({ title: "ごみ箱に入れますか", body: `「${x.name}」${yen(x.amount)}\n「設定」のごみ箱から戻せます。`, action: "ごみ箱に入れる" }))) return;
@@ -324,7 +334,15 @@ function Detail({ spend: x, book }: { spend: Spend; book: Book }) {
       </header>
       {columns.length > 0 && (
         <ul className={l.dates}>
-          {DATES.filter((d) => columns.includes(d.column)).map((d) => (
+          {managed && isOrdered(x) && (
+            <li>
+              <span>納品</span>
+              <button className={s.line} onClick={() => void nav.push({ page: "receive", ids: [x.id] })}>
+                届いた品を登録する
+              </button>
+            </li>
+          )}
+          {DATES.filter((d) => columns.includes(d.column) && !(managed && isOrdered(x) && d.column === "納品日")).map((d) => (
             <DateRow key={d.column} {...d} value={cell(d.column) as string | null} onSave={(v) => setDate(d.column, v)} />
           ))}
         </ul>
@@ -343,14 +361,20 @@ function Detail({ spend: x, book }: { spend: Spend; book: Book }) {
         <button className={s.line} onClick={() => void nav.push({ page: "entry", id: x.id })}>
           直す
         </button>
+        {x.goods && !managed && x.item === "物品費" && (
+          <button className={s.line} onClick={() => void nav.push({ page: "receive", ids: [x.id] })}>
+            試薬か消耗品として登録
+          </button>
+        )}
         <button className={s.quiet} onClick={() => void trash()}>
           ごみ箱に入れる
         </button>
       </div>
+      {asking && <AssetModal input={input} onClose={() => setAsking(null)} onDone={(kind) => void setDate("納品日", asking, kind)} />}
     </article>
   );
 }
-function DateRow({ label, action, value, onSave }: { label: string; action: string; value: string | null; onSave: (v: string | null) => Promise<void> }) {
+export function DateRow({ label, action, value, onSave }: { label: string; action: string; value: string | null; onSave: (v: string | null) => Promise<void> }) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = async (v: string | null) => {
     await onSave(v);

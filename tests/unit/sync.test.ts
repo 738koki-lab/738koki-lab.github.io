@@ -351,3 +351,30 @@ test("トークンがなければ通信しない", async () => {
   const request = createRequest(() => null, () => {});
   await expect(request("https://sheets.googleapis.com/")).rejects.toBeInstanceOf(ApiError);
 });
+
+test("つながらない2台で下限を下回っても、依頼は1件だけ。在庫が足りていれば出さない", async () => {
+  const id = ulid();
+  const move = (n: number) => ({ type: "add" as const, sheet: "消耗品の出入り", id: ulid(), cells: { 品目ID: id, 増減: n, 日時: "2026-12-24T09:40:00+09:00", 理由: n > 0 ? "届いた" : "取り出した" } });
+  const ask = () => ({ type: "add" as const, sheet: "再発注の依頼", id: ulid(), cells: { 品目ID: id, 数: 5, 依頼日時: "2026-12-24T09:40:00+09:00", 依頼者: "me@example.com", きっかけ: "下限", 状態: "依頼中" }, unlessStocked: id });
+  const a = await connected();
+  await put(a, "追加", { ledger: "stock", changes: [{ type: "add", sheet: "品目", id, cells: { ...item("チップ"), 種類: "消耗品", 棚番号: "C-0001", 下限: 3 } }, move(3)] });
+  const b = await connected();
+  a.online = b.online = false;
+  for (const d of [a, b]) await d.engine.enqueue("取り出した", [{ ledger: "stock", changes: [move(-1), ask()] }]);
+  expect(b.engine.getSnapshot().copies.stock["再発注の依頼"]!.rows).toHaveLength(1); // 送る前から画面に出る
+  a.online = b.online = true;
+  await a.engine.sync();
+  await b.engine.sync();
+  expect(google.records("stock", "消耗品の出入り").map((r) => r["増減"])).toEqual([3, -1, -1]);
+  expect(google.records("stock", "再発注の依頼")).toHaveLength(1);
+  await a.engine.sync();
+  expect([a, b].map((d) => d.engine.getSnapshot().copies.stock["再発注の依頼"]!.rows.length)).toEqual([1, 1]);
+
+  // 送る前に、ほかの端末が在庫を足していた
+  google.edit("stock", "再発注の依頼", 1, { 状態: "発注済み" });
+  await offline(a, () => a.engine.enqueue("取り出した", [{ ledger: "stock", changes: [move(-1), ask()] }]));
+  google.push("stock", "消耗品の出入り", { ID: ulid(), 版: 1, 品目ID: id, 増減: 5, 日時: "2026-12-24T09:50:00+09:00", 理由: "届いた" });
+  await a.engine.sync();
+  expect(google.records("stock", "再発注の依頼")).toHaveLength(1);
+  expect(a.engine.getSnapshot().ops).toEqual([]);
+});
