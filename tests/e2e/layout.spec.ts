@@ -7,7 +7,8 @@ for (const colorScheme of ["light", "dark"] as const)
     await page.goto("/");
     const check = async (name: string) => {
       await page.evaluate(() => document.fonts.ready);
-      await page.screenshot({ path: info.outputPath(`${name}.png`) });
+      // caret を既定のままにすると、撮る道具がスタイルを差し込み、WebKit では CSP に断られて記録に残る
+      await page.screenshot({ path: info.outputPath(`${name}.png`), caret: "initial" });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), name).toBeLessThanOrEqual(0);
       const small = await page.evaluate(() =>
         [...document.querySelectorAll("button, a, textarea, input:not([type=file])")]

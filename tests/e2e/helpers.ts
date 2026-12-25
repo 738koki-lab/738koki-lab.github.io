@@ -54,6 +54,8 @@ export const test = base.extend<{ problems: string[]; google: Google }>({
         page.on("pageerror", (e) => problems.push(e.message));
         page.on("console", (m) => {
           if (/Service Worker registration blocked|Failed to load resource/.test(m.text())) return;
+          // WebKit が、Google のページへの特別な扱いを知らせるもの。アプリの問題ではない
+          if (/^https:\/\/accounts\.google\.com\/\S* has active WebKit quirks: /.test(m.text())) return;
           if (m.type() === "error" || m.type() === "warning") problems.push(m.text());
         });
         page.on("request", (r) => {
