@@ -23,7 +23,7 @@ export default defineConfig({
     { name: "portrait", testMatch: /layout/, use: { ...devices["Desktop Chrome"], ...chromium, viewport: { width: 1080, height: 1800 } } },
     {
       name: "phone",
-      testMatch: /phone|layout/,
+      testMatch: /phone|layout|lock/,
       use: noWebKit
         ? { ...devices["Desktop Chrome"], ...chromium, userAgent: devices["iPhone 15"].userAgent, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
         : { ...devices["iPhone 15"], viewport: { width: 390, height: 844 } },

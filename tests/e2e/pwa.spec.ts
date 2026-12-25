@@ -12,5 +12,5 @@ test("2回目からは、つながっていなくても開ける。静的なペ�
   await page.goto("/about.html");
   await expect(page.getByRole("heading", { name: "ラボ台帳" })).toBeVisible();
   await page.goto("/ほかのアドレス");
-  await expect(page.getByRole("button", { name: "Google ドライブにつなぐ" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "このパスワードにする" })).toBeVisible();
 });

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { config } from "../config";
+import { MINUTES } from "../core/lock";
 import { clockJst, dateJst } from "../core/time";
 import { ConnectPanel } from "./ConnectPanel";
 import { confirm, say } from "./dialog";
+import { changePassword, lockMinutes, lockNow, setLockMinutes } from "./lock";
+import { checkNew } from "./LockScreen";
 import { nav } from "./nav";
 import { connect, disconnect, engine, useConnection, useEngine } from "./services";
 import s from "./ui.module.css";
@@ -91,6 +94,7 @@ export function Settings() {
             <SettingRow name="納品先" setting="メール_納品先" example="〇〇研究室の実験室" multiline />
           </section>
         )}
+        <LockSection />
         <section className={s.section}>
           <h2>アプリ</h2>
           <div className={s.row}>
@@ -167,5 +171,98 @@ function SettingRow({ name, setting, example, multiline }: { name: string; setti
         </button>
       </div>
     </form>
+  );
+}
+
+const duration = (minutes: number) => (minutes < 60 ? `${minutes}分` : `${minutes / 60}時間`);
+
+function LockSection() {
+  const [minutes, setMinutes] = useState(lockMinutes);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const change = async (form: HTMLFormElement) => {
+    const data = new FormData(form);
+    const next = String(data.get("next"));
+    const wrong = checkNew(next, String(data.get("again")));
+    setError(wrong);
+    if (wrong) return;
+    if (!(await changePassword(String(data.get("current")), next))) return setError("いまのパスワードが違います。");
+    setOpen(false);
+    say("パスワードを変えました");
+  };
+  return (
+    <section className={s.section}>
+      <h2>ロック</h2>
+      <label className={s.row}>
+        <span>さわらないときにロックするまで</span>
+        <select
+          className={s.select}
+          value={minutes}
+          onChange={(e) => {
+            const next = Number(e.target.value);
+            setMinutes(next);
+            void setLockMinutes(next);
+          }}
+        >
+          {MINUTES.map((m) => (
+            <option key={m} value={m}>
+              {duration(m)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {open ? (
+        <form
+          className={s.edit}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void change(e.currentTarget);
+          }}
+        >
+          <label>
+            いまのパスワード
+            <input name="current" type="password" className={s.input} autoComplete="current-password" autoFocus required />
+          </label>
+          <label>
+            新しいパスワード
+            <input name="next" type="password" className={s.input} autoComplete="new-password" required />
+          </label>
+          <label>
+            もう一度
+            <input name="again" type="password" className={s.input} autoComplete="new-password" required />
+          </label>
+          {error && (
+            <p role="alert" className={s.warn}>
+              {error}
+            </p>
+          )}
+          <div className={s.actions}>
+            <button className={s.solid}>変える</button>
+            <button type="button" className={s.quiet} onClick={() => setOpen(false)}>
+              やめる
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className={s.row}>
+          <span>この端末のパスワード</span>
+          <button
+            className={s.text}
+            onClick={() => {
+              setError("");
+              setOpen(true);
+            }}
+          >
+            パスワードを変える
+          </button>
+        </div>
+      )}
+      <div className={s.row}>
+        <span>席を離れるとき</span>
+        <button className={s.line} onClick={() => void lockNow()}>
+          いまロックする
+        </button>
+      </div>
+    </section>
   );
 }

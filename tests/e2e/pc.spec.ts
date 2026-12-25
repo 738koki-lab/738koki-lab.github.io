@@ -1,5 +1,5 @@
 import { FakeGoogle } from "../fake-google";
-import { connect, expect, mockGoogle, nameInLedger, setName, test } from "./helpers";
+import { connect, expect, keepOpen, mockGoogle, nameInLedger, open, setName, test } from "./helpers";
 
 test("つなぐと台帳ができ、1台で変えた設定がもう1台に出る", async ({ page, google, browser }) => {
   await connect(page);
@@ -35,6 +35,7 @@ test("1時間以上開いたままでも、自動でつなぎ直し、見てい�
   await page.clock.install();
   await connect(page);
   await page.getByRole("button", { name: "設定" }).click();
+  await keepOpen(page);
   google.api.tokens = new Set(["token-2"]);
   await page.clock.runFor(61 * 60_000);
   await expect.poll(() => google.asked.filter((p) => p.get("prompt") === "none").length).toBe(1);
@@ -63,6 +64,7 @@ test("入力の途中では、自動で移らず、離れる前に確かめる",
   await page.clock.install();
   await connect(page);
   await page.getByRole("button", { name: "設定" }).click();
+  await keepOpen(page);
   await page.getByRole("button", { name: "署名を変える" }).click();
   await page.getByLabel("署名").fill("書きかけ");
   google.api.tokens = new Set(["token-2"]);
@@ -75,14 +77,14 @@ test("入力の途中では、自動で移らず、離れる前に確かめる",
 
 test("許可しなければ、わけを出す", async ({ page, google }) => {
   google.deny = true;
-  await page.goto("/");
+  await open(page);
   await page.getByRole("button", { name: "Google ドライブにつなぐ" }).click();
   await expect(page.getByRole("alert")).toContainText("許可されませんでした");
 });
 
 test("Sheets API が無効なら、準備の手順を案内する", async ({ page, google }) => {
   google.api.failures.push({ match: /spreadsheets/, status: 403, body: '{"error":{"status":"SERVICE_DISABLED"}}' });
-  await page.goto("/");
+  await open(page);
   await page.getByRole("button", { name: "Google ドライブにつなぐ" }).click();
   await expect(page.getByRole("alert")).toContainText("有効になっていません");
   await page.getByRole("button", { name: "Google ドライブにつなぐ" }).click();
@@ -104,7 +106,7 @@ test("台帳がごみ箱にあれば知らせ、戻せば続けられる", async
 test("同じ台帳が2つあれば選んでもらう", async ({ page, google }) => {
   google.api.addFile("funds", "台帳A");
   google.api.addFile("funds", "台帳B");
-  await page.goto("/");
+  await open(page);
   await page.getByRole("button", { name: "Google ドライブにつなぐ" }).click();
   await expect(page.getByRole("button", { name: "この台帳を使う" })).toBeDisabled();
   await page.getByRole("radio", { name: /台帳A/ }).check();
@@ -125,10 +127,10 @@ test("読めない見出しを知らせ、接続をやめると写しが消え�
   await expect(page.getByRole("button", { name: "Google ドライブにつなぐ" })).toBeVisible();
   const left = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((done) => (indexedDB.open("lab-ledger").onsuccess = (e) => done((e.target as IDBOpenDBRequest).result)));
-    const count = (n: string) => new Promise<number>((done) => (db.transaction(n).objectStore(n).count().onsuccess = (e) => done((e.target as IDBRequest<number>).result)));
-    return [await count("kv"), await count("ops")];
+    const keys = (n: string) => new Promise<unknown[]>((done) => (db.transaction(n).objectStore(n).getAllKeys().onsuccess = (e) => done((e.target as IDBRequest<unknown[]>).result)));
+    return [await keys("kv"), await keys("ops")];
   });
-  expect(left).toEqual([0, 0]);
+  expect(left).toEqual([["halted", "lock", "session"], []]);
 });
 
 test("トークンは、端末にもアドレスにも残らない", async ({ page }) => {
