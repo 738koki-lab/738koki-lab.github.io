@@ -4,7 +4,7 @@ import { connect, expect, mockGoogle, open, PASSWORD, test } from "./helpers";
 const field = (page: Page) => page.getByLabel("パスワード", { exact: true });
 /** 端末の写しから先に描くので、同期の通信が終わるまで待つ。途中で画面を開き直すと、WebKit が中断をエラーとして残す */
 async function ready(page: Page) {
-  await expect(page.getByRole("heading", { name: "台帳につながりました" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "まだ研究費がありません" })).toBeVisible();
   await page.waitForLoadState("networkidle");
 }
 async function unlock(page: Page, password: string) {
@@ -55,7 +55,6 @@ test("ほかの端末では、同じマスターパスワードを入れるま�
   await expect(page.getByText("マスターパスワードを変えました")).toBeVisible();
   await other.reload();
   await ready(other);
-  await expect(other.getByRole("button", { name: /に同期しました/ }).or(other.getByText("me@example.com")).first()).toBeVisible();
   for (const p of [page, other]) {
     if (p === other) await settings(p);
     await p.getByRole("button", { name: "いまロックする" }).click();

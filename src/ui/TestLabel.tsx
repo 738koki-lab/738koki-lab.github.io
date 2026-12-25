@@ -3,7 +3,7 @@ import { config } from "../config";
 import { TEST_NUMBER } from "../core/numbers";
 import { drawLabel, toPngUrl } from "../label/draw";
 import { canShare, labelFile, printPage } from "../label/print";
-import { PageHead } from "./App";
+import { PageHead } from "./PageHead";
 import { isIPhone } from "./device";
 import s from "./ui.module.css";
 

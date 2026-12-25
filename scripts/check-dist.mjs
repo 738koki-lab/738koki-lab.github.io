@@ -24,6 +24,7 @@ const ALLOWED_HOSTS = [
   "github.com", // 設定画面から開く手引き
   "www.amazon.co.jp", // 業者の初期値
   "www.w3.org", // SVG などの名前空間
+  "schemas.openxmlformats.org", // Excel のファイルの中に書く名前空間。接続はしない
   "react.dev", // React のエラー番号の説明
 ];
 for (const file of files.filter((f) => /\.(js|css|html)$/.test(f))) {

@@ -87,7 +87,7 @@ test("Sheets API が無効なら、準備の手順を案内する", async ({ pag
   await open(page);
   await expect(page.getByRole("alert")).toContainText("有効になっていません");
   await page.getByRole("button", { name: "Google ドライブにつなぐ" }).click();
-  await expect(page.getByRole("heading", { name: "台帳につながりました" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "まだ研究費がありません" })).toBeVisible();
   expect(google.api.files.size).toBe(4);
 });
 
@@ -99,7 +99,7 @@ test("台帳がごみ箱にあれば知らせ、戻せば続けられる", async
   await expect(page.getByRole("heading", { name: "台帳が見つかりません" })).toBeVisible();
   file.trashed = false;
   await page.getByRole("button", { name: "もう一度探す" }).click();
-  await expect(page.getByRole("heading", { name: "台帳につながりました" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "まだ研究費がありません" })).toBeVisible();
 });
 
 test("同じ台帳が2つあれば選んでもらう", async ({ page, google }) => {
@@ -109,7 +109,7 @@ test("同じ台帳が2つあれば選んでもらう", async ({ page, google }) 
   await expect(page.getByRole("button", { name: "この台帳を使う" })).toBeDisabled();
   await page.getByRole("radio", { name: /台帳A/ }).check();
   await page.getByRole("button", { name: "この台帳を使う" }).click();
-  await expect(page.getByRole("heading", { name: "台帳につながりました" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "まだ研究費がありません" })).toBeVisible();
   expect(google.api.sheet("funds", "設定")).toBeDefined();
 });
 

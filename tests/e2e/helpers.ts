@@ -87,7 +87,7 @@ export const keepOpen = (page: Page) => page.getByLabel("さわらないとき�
 
 export async function connect(page: Page): Promise<void> {
   await open(page);
-  await expect(page.getByRole("heading", { name: "台帳につながりました" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "まだ研究費がありません" })).toBeVisible();
 }
 export async function setName(page: Page, value: string): Promise<void> {
   await page.getByRole("button", { name: "名乗りを変える" }).click();

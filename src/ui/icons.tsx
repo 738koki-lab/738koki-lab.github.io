@@ -9,6 +9,7 @@ const PATHS = {
   assets: "M4 5h16v11H4zM9 20h6M12 16v4",
   settings: "M4 8h10M18 8h2M4 16h2M10 16h10M14 5.500v5M6.500 13.500v5",
   scan: "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8h3v3H8zM13 8h3v3h-3zM8 13h3v3H8zM13 13h3v3h-3z",
+  search: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM16 16l4.500 4.500",
   menu: "M5 7h14M5 12h14M5 17h14",
   back: "M15 5l-7 7 7 7",
   next: "M9 5l7 7-7 7",

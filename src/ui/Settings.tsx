@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { config } from "../config";
+import { parseMonths, trashList, yen } from "../core/book";
+import { allTables, toXlsx } from "../core/export";
 import { MINUTES } from "../core/lock";
+import { parseYen } from "../core/money";
 import { clockJst, dateJst } from "../core/time";
 import { ConnectPanel } from "./ConnectPanel";
 import { confirm, say } from "./dialog";
@@ -9,13 +12,18 @@ import { checkNew, reason } from "./LockScreen";
 import { nav } from "./nav";
 import { canUsePasskey, passkeyName } from "./passkey";
 import { connect, disconnect, drive, engine, useConnection, useEngine } from "./services";
+import { saveFile, todayJst, useBook } from "./parts";
+import { XLSX } from "./Spend";
+import l from "./ledger.module.css";
 import s from "./ui.module.css";
 import { applyUpdate, checkUpdate, useUpdateReady } from "./update";
 
+const days = (v: string) => (/^[1-9]\d{0,2}$/.test(v.normalize("NFKC").trim()) && Number(v.normalize("NFKC")) <= 365 ? v.normalize("NFKC").trim() : null);
 const sheetUrl = (id: string) => `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/edit`;
 
 export function Settings() {
-  const { phase, link, ops, syncedAt } = useEngine();
+  const { phase, link, ops, syncedAt, copies } = useEngine();
+  const { rules, vendors } = useBook();
   const { connected } = useConnection();
   const updateReady = useUpdateReady();
   const forget = async () => {
@@ -72,6 +80,20 @@ export function Settings() {
             </>
           )}
         </section>
+        {phase === "ready" && (
+          <>
+            <section className={s.section}>
+              <h2>法人カード</h2>
+              <SettingRow name="使えない月" setting="カード_使えない月" example="2,3" shown={rules.cardMonths.length ? rules.cardMonths.map((m) => `${m}月`).join("、") : "なし"} check={(v) => parseMonths(v)?.join(",") ?? null} hint="1〜12 の数字を、カンマで区切って入れてください。" />
+              <SettingRow name="書類の期限の日数" setting="カード_書類の期限日数" example="14" shown={`届いた日から ${rules.cardDays}日以内`} check={days} hint="1〜365 の数字で入れてください。" />
+            </section>
+            <section className={s.section}>
+              <h2>立替払い</h2>
+              <SettingRow name="請求書の期限の日数" setting="立替_期限日数" example="14" shown={`支払った日の翌日から ${rules.claimDays}日以内`} check={days} hint="1〜365 の数字で入れてください。" />
+              <SettingRow name="事前の承認が要る額" setting="立替_事前承認の額" example="500,000" shown={`1件 ${yen(rules.approvalFrom)}以上`} check={(v) => ((parseYen(v) ?? 0) > 0 ? String(parseYen(v)) : null)} hint="金額を数字で入れてください。" />
+            </section>
+          </>
+        )}
         <section className={s.section}>
           <h2>ラベル</h2>
           <div className={s.row}>
@@ -95,7 +117,49 @@ export function Settings() {
             <SettingRow name="納品先" setting="メール_納品先" example="〇〇研究室の実験室" multiline />
           </section>
         )}
+        {phase === "ready" && (
+          <section className={s.section}>
+            <div className={l.sectionHead}>
+              <h2>業者</h2>
+              <button className={s.line} onClick={() => void nav.push({ page: "vendor" })}>
+                業者を追加
+              </button>
+            </div>
+            <ul className={l.vendors}>
+              {vendors.map((v) => (
+                <li key={v.id}>
+                  <button onClick={() => void nav.push({ page: "vendor", id: v.id })}>
+                    <strong>{v.cells["名前"]}</strong>
+                    <span>{v.cells["注文のしかた"]}</span>
+                    <span>{v.cells["メールアドレス"] ?? v.cells["電話"] ?? v.cells["サイト"]}</span>
+                    <span>{v.cells["請求書も要る"] === "はい" ? "カードは請求書も" : ""}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <LockSection />
+        {phase === "ready" && (
+          <section className={s.section}>
+            <h2>記録</h2>
+            <div className={s.row}>
+              <span>ごみ箱</span>
+              <span className={s.value}>
+                {trashList(copies.funds).length}件
+                <button className={s.text} aria-label="ごみ箱を開く" onClick={() => void nav.push({ page: "trash" })}>
+                  開く
+                </button>
+              </span>
+            </div>
+            <div className={s.row}>
+              <span>すべての記録を書き出す</span>
+              <button className={s.line} onClick={() => void saveFile(`ラボ台帳_すべての記録_${todayJst()}.xlsx`, toXlsx(allTables(copies)), XLSX)}>
+                Excel
+              </button>
+            </div>
+          </section>
+        )}
         <section className={s.section}>
           <h2>アプリ</h2>
           <div className={s.row}>
@@ -119,7 +183,9 @@ export function Settings() {
   );
 }
 
-function SettingRow({ name, setting, example, multiline }: { name: string; setting: string; example: string; multiline?: boolean }) {
+/** check は、入れた文字を台帳に書く形に直す。直せなければ null を返し、hint を出す */
+function SettingRow({ name, setting, example, multiline, shown, check, hint }: { name: string; setting: string; example: string; multiline?: boolean; shown?: string; check?: (v: string) => string | null; hint?: string }) {
+  const [wrong, setWrong] = useState(false);
   useEngine();
   const saved = engine.setting("funds", setting);
   const [draft, setDraft] = useState<string | null>(null);
@@ -139,7 +205,7 @@ function SettingRow({ name, setting, example, multiline }: { name: string; setti
       <div className={s.row}>
         <span>{name}</span>
         <span className={s.value}>
-          {saved || <span className={s.sub}>まだ入れていません</span>}
+          {shown ?? (saved || <span className={s.sub}>まだ入れていません</span>)}
           <button className={s.text} aria-label={`${name}を変える`} onClick={() => setDraft(saved)}>
             変える
           </button>
@@ -147,10 +213,13 @@ function SettingRow({ name, setting, example, multiline }: { name: string; setti
       </div>
     );
   const save = async () => {
-    const value = multiline ? draft.trim() : draft.replace(/\s*\n\s*/g, " ").trim();
+    const typed = multiline ? draft.trim() : draft.replace(/\s*\n\s*/g, " ").trim();
+    const value = check ? check(typed) : typed;
+    setWrong(value === null);
+    if (value === null) return;
     setDraft(null);
     if (value === saved) return;
-    await engine.saveSetting("funds", setting, value, `注文のメールの${name}を変える`);
+    await engine.saveSetting("funds", setting, value, `設定の「${name}」を変える`);
     say("保存しました");
   };
   return (
@@ -165,6 +234,11 @@ function SettingRow({ name, setting, example, multiline }: { name: string; setti
         {name}
         <textarea ref={field} className={s.input} rows={multiline ? 3 : 1} value={draft} placeholder={`例：${example}`} onChange={(e) => setDraft(e.target.value)} />
       </label>
+      {wrong && (
+        <p role="alert" className={s.warn}>
+          {hint}
+        </p>
+      )}
       <div className={s.actions}>
         <button className={s.solid}>保存する</button>
         <button type="button" className={s.quiet} onClick={() => setDraft(null)}>

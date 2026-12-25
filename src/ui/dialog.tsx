@@ -6,6 +6,8 @@ export interface Question {
   title: string;
   body: string;
   action: string;
+  /** 初めは「やめる」 */
+  cancel?: string;
 }
 let open: (Question & { answer: (ok: boolean) => void }) | null = null;
 const listeners = new Set<() => void>();
@@ -49,7 +51,7 @@ export function DialogHost() {
           {q.action}
         </button>
         <button className={s.quiet} onClick={() => q.answer(false)}>
-          やめる
+          {q.cancel ?? "やめる"}
         </button>
       </div>
     </dialog>

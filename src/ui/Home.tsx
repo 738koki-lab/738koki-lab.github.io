@@ -1,0 +1,263 @@
+import { useState } from "react";
+import { balance, deadlineOf, deadlineText, remainText, todosOf, toSpend, type Todo } from "../core/book";
+import { daysBetween, fiscalYear } from "../core/time";
+import { ConnectPanel } from "./ConnectPanel";
+import { useWide } from "./device";
+import { Icon } from "./icons";
+import { problemText } from "./messages";
+import { nav } from "./nav";
+import { PageHead } from "./PageHead";
+import { FundName, Money, slash, todayJst, useBook } from "./parts";
+import { useEngine } from "./services";
+import l from "./ledger.module.css";
+import s from "./ui.module.css";
+
+const WEEK = "日月火水木金土";
+
+export function Home() {
+  const { phase, problems } = useEngine();
+  const book = useBook();
+  const wide = useWide();
+  const [query, setQuery] = useState("");
+  const today = todayJst();
+  const year = fiscalYear(today);
+  const [, m, d] = today.split("-").map(Number);
+  const title = `${m}月${d}日 ${WEEK[new Date(`${today}T00:00:00Z`).getUTCDay()]}曜日`;
+  const menu = !wide && (
+    <button className={s.round} aria-label="メニュー" onClick={() => void nav.push({ page: "menu" })}>
+      <Icon name="menu" />
+    </button>
+  );
+  if (phase !== "ready")
+    return (
+      <>
+        <PageHead title={title}>{menu}</PageHead>
+        <ConnectPanel />
+      </>
+    );
+  const funds = book.funds.filter((f) => f.active).map((f) => ({ f, b: balance(book, f, year) }));
+  const total = funds.reduce((a, x) => a + x.b.left, 0);
+  const todos = todosOf(book, today, problems.map(problemText));
+  if (!funds.length)
+    return (
+      <>
+        <PageHead title={title}>{menu}</PageHead>
+        <section className={s.card}>
+          <h2>まだ研究費がありません</h2>
+          <p>はじめに研究費を追加します。名前と期間、年度ごとの計画額を入れると、使える額が出ます。</p>
+          <button className={s.solid} onClick={() => void nav.push({ page: "fund-edit" })}>
+            研究費を追加する
+          </button>
+        </section>
+        <Todos list={todos} today={today} />
+      </>
+    );
+  if (!wide)
+    return (
+      <>
+        <header className={l.phoneHead}>
+          <div>
+            <h1 className={l.label}>使える額の合計</h1>
+            <Money n={total} big />
+          </div>
+          {menu}
+        </header>
+        <ul className={l.phoneFunds}>
+          {funds.map(({ f, b }) => (
+            <li key={f.id}>
+              <button onClick={() => void nav.push({ page: "funds", id: f.id })}>
+                <FundName fund={f} />
+                <Money n={b.left} />
+                <Bar color={f.color} alloc={b.alloc} used={b.used} ordered={b.ordered} thin />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <button className={`${s.line} ${s.big}`} onClick={() => void nav.push({ page: "entry" })}>
+          支出を記録
+        </button>
+        <Todos list={todos} today={today} />
+      </>
+    );
+  const spend = toSpend(book, today);
+  return (
+    <>
+      <PageHead title={title}>
+        <label className={l.search}>
+          <Icon name="search" size={16} />
+          <input id="search" type="search" aria-label="探す" placeholder="品名・型番・業者で探す" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        <button className={s.solid} onClick={() => void nav.push({ page: "entry" })}>
+          支出を記録
+        </button>
+      </PageHead>
+      {query.trim() ? (
+        <Results query={query} />
+      ) : (
+        <div className={l.home}>
+          <section>
+            <div className={l.sectionHead}>
+              <h2>研究費</h2>
+              <p className={l.legend} aria-hidden="true">
+                <span data-kind="used">使用済み</span>
+                <span data-kind="ordered">発注中</span>
+                <span data-kind="left">使える額</span>
+              </p>
+            </div>
+            <table className={l.table}>
+              <thead>
+                <tr>
+                  <th scope="col">名前</th>
+                  <th scope="col">使用状況</th>
+                  <th scope="col" className={l.right}>
+                    使える額（円）
+                  </th>
+                  <th scope="col" className={l.right}>
+                    期限
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {funds.map(({ f, b }) => {
+                  const deadline = deadlineOf(f, today);
+                  const t = deadlineText(deadline, today);
+                  return (
+                    <tr key={f.id} className={l.tall}>
+                      <th scope="row">
+                        <button className={l.open} onClick={() => void nav.push({ page: "funds", id: f.id })}>
+                          <FundName fund={f} />
+                        </button>
+                        <span className={l.under}>{f.kind === "科研費以外" ? f.kind : `${f.kind.slice(4, -1)}・${f.lead ? "代表" : "分担"}`}</span>
+                      </th>
+                      <td className={l.barCell}>
+                        <Bar color={f.color} alloc={b.alloc} used={b.used} ordered={b.ordered} />
+                      </td>
+                      <td className={`${l.right} ${l.large}`}>
+                        <Money n={b.left} />
+                      </td>
+                      <td className={l.right}>
+                        {slash(deadline)}
+                        <br />
+                        <span className={l.due} data-warn={t.warn}>
+                          {t.text}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" colSpan={2}>
+                    合計
+                  </th>
+                  <td className={`${l.right} ${l.large}`}>
+                    <Money n={total} />
+                  </td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </section>
+          <div className={l.sideColumn}>
+            <Todos list={todos} today={today} />
+            {spend.funds.length > 0 && (
+              <section className={l.panel}>
+                <p className={l.label}>3月31日までに使う額</p>
+                <Money n={spend.amount} big />
+                <p className={s.sub}>
+                  {spend.funds.map((f) => f.name).join("、")}の{spend.funds.length}件です。
+                </p>
+              </section>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function Bar({ color, alloc, used, ordered, thin }: { color: number; alloc: number; used: number; ordered: number; thin?: boolean }) {
+  const whole = Math.max(alloc, used + ordered, 1);
+  const width = (n: number) => ({ width: `${(Math.max(0, n) / whole) * 100}%` });
+  return (
+    <span className={l.bar} data-thin={thin} data-color={color}>
+      {used > 0 && <span className={l.used} style={width(used)} />}
+      {ordered > 0 && <span className={l.ordered} style={width(ordered)} />}
+    </span>
+  );
+}
+
+function openTodo({ open }: Todo): void {
+  if (open === "sync") void nav.push({ page: "sync" });
+  else if ("spend" in open) void nav.push({ page: "spend", id: open.spend });
+  else if ("fund" in open) void nav.push({ page: "funds", id: open.fund });
+  else void nav.push({ page: "spend", filter: open });
+}
+function Todos({ list, today }: { list: Todo[]; today: string }) {
+  return (
+    <section>
+      <h2 className={l.heading}>やること</h2>
+      {list.length ? (
+        <ul className={l.todos}>
+          {list.map((t, i) => {
+            const right = t.due ? remainText(daysBetween(today, t.due)) : { text: `${t.count}件`, warn: false };
+            return (
+              <li key={i}>
+                <button onClick={() => openTodo(t)}>
+                  <span>
+                    <strong>{t.name}</strong>
+                    <span className={l.under}>{t.detail}</span>
+                  </span>
+                  <span className={l.remain} data-warn={right.warn}>
+                    {right.text}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className={l.none}>いまは、することがありません。</p>
+      )}
+    </section>
+  );
+}
+
+const plain = (v: unknown) => String(v ?? "").normalize("NFKC").toLowerCase();
+function Results({ query }: { query: string }) {
+  const book = useBook();
+  const q = plain(query).trim();
+  const has = (...values: unknown[]) => values.some((v) => plain(v).includes(q));
+  const funds = book.funds.filter((f) => has(f.name, f.row.cells["課題番号"]));
+  const spends = book.spends.filter((x) => has(x.name, x.vendor, x.row.cells["型番"], x.row.cells["メーカー"], x.row.cells["メモ"]));
+  const vendors = book.vendors.filter((v) => has(v.cells["名前"], v.cells["担当者"]));
+  const group = (name: string, rows: { id: string; main: string; sub: string; open: () => void }[]) =>
+    rows.length > 0 && (
+      <section>
+        <h2 className={l.heading}>
+          {name} {rows.length}件
+        </h2>
+        <ul className={l.todos}>
+          {rows.slice(0, 50).map((r) => (
+            <li key={r.id}>
+              <button onClick={r.open}>
+                <span>
+                  <strong>{r.main}</strong>
+                  <span className={l.under}>{r.sub}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  if (!funds.length && !spends.length && !vendors.length) return <p>「{query.trim()}」に当てはまる記録はありません。</p>;
+  return (
+    <>
+      {group("購入・支出", spends.map((x) => ({ id: x.id, main: x.name, sub: [slash(x.date), x.vendor, `${x.amount.toLocaleString("en-US")}円`].filter(Boolean).join("　"), open: () => void nav.push({ page: "spend", id: x.id }) })))}
+      {group("研究費", funds.map((f) => ({ id: f.id, main: f.name, sub: f.kind, open: () => void nav.push({ page: "funds", id: f.id }) })))}
+      {group("業者", vendors.map((v) => ({ id: v.id, main: String(v.cells["名前"]), sub: String(v.cells["注文のしかた"]), open: () => void nav.push({ page: "vendor", id: v.id }) })))}
+    </>
+  );
+}

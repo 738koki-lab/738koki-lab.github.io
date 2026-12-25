@@ -1,11 +1,16 @@
 /** 画面の移動。アドレスは変えず、History API の state だけで管理する（OAuth の応答と衝突しないように）。 */
 import { useSyncExternalStore } from "react";
+import type { Method, State } from "../core/book";
 
-export type Page = "home" | "funds" | "spend" | "wish" | "reorder" | "reagents" | "supplies" | "assets" | "stock" | "settings" | "menu" | "scan" | "test-label" | "sync";
+export type Page = "home" | "funds" | "spend" | "wish" | "reorder" | "reagents" | "supplies" | "assets" | "stock" | "settings" | "menu" | "scan" | "test-label" | "sync" | "fund-edit" | "entry" | "vendor" | "trash";
 export interface View {
   page: Page;
   /** 開く試薬か消耗品の番号 */
   number?: string;
+  /** 開く行の ID。研究費、支出、業者で使う */
+  id?: string;
+  /** 購入・支出の、はじめの絞り込み */
+  filter?: { fund?: string; year?: number; state?: State; method?: Method };
 }
 const HOME: View = { page: "home" };
 const KEEP = "view";
