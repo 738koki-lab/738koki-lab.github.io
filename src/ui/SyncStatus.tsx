@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Value } from "../core/cells";
 import type { Operation } from "../core/sync/model";
 import { clockJst, dateJst } from "../core/time";
-import { PageHead } from "./App";
+import { PageHead } from "./PageHead";
 import { confirm } from "./dialog";
 import { API_MESSAGES, problemText } from "./messages";
 import { nav } from "./nav";

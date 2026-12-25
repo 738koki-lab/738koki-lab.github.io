@@ -28,7 +28,7 @@ for (const colorScheme of ["light", "dark"] as const)
     await expect(page.getByLabel("もう一度")).toBeVisible();
     await check("1-master");
     await open(page);
-    await expect(page.getByRole("heading", { name: "台帳につながりました" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "まだ研究費がありません" })).toBeVisible();
     await check("2-home");
     await settings(page);
     await check("3-settings");

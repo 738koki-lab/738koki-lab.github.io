@@ -1,14 +1,20 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect } from "react";
 import { takeOpened } from "../core/google/oauth";
-import { dateJst } from "../core/time";
 import { useWide } from "./device";
-import { DialogHost, Toast } from "./dialog";
+import { dialogOpen, DialogHost, Toast } from "./dialog";
 import { Icon, Logo, type IconName } from "./icons";
 import { nav, useView, type Page } from "./nav";
 import { openNumber } from "./open-number";
-import { ConnectPanel } from "./ConnectPanel";
+import { Entry } from "./Entry";
+import { FundEdit } from "./FundEdit";
+import { Funds } from "./Funds";
+import { Home } from "./Home";
+import { PageHead } from "./PageHead";
+import { SpendPage } from "./Spend";
+import { Trash } from "./Trash";
+import { Vendor } from "./Vendor";
 import { Scan } from "./Scan";
-import { useEngine } from "./services";
+import { engine, useEngine } from "./services";
 import { Settings } from "./Settings";
 import { SyncPage, SyncStatus, useSyncState } from "./SyncStatus";
 import { TestLabel } from "./TestLabel";
@@ -17,8 +23,8 @@ import { applyUpdate, useUpdateReady } from "./update";
 
 const MENU: { page: Page; name: string; icon: IconName; stage?: number }[] = [
   { page: "home", name: "ホーム", icon: "home" },
-  { page: "funds", name: "研究費", icon: "funds", stage: 2 },
-  { page: "spend", name: "購入・支出", icon: "spend", stage: 2 },
+  { page: "funds", name: "研究費", icon: "funds" },
+  { page: "spend", name: "購入・支出", icon: "spend" },
   { page: "wish", name: "購入候補", icon: "wish", stage: 4 },
   { page: "reorder", name: "再発注", icon: "reorder", stage: 3 },
   { page: "reagents", name: "試薬", icon: "reagents", stage: 3 },
@@ -31,16 +37,35 @@ const TABS: { page: Page; name: string; icon: IconName }[] = [
   { page: "stock", name: "在庫", icon: "reagents" },
   { page: "assets", name: "備品", icon: "assets" },
 ];
-const WEEK = "日月火水木金土";
+/** 詳しい画面を開いている間も、メニューでは元の項目を選んだ状態にする */
+const PARENT: Partial<Record<Page, Page>> = { "fund-edit": "funds", entry: "spend", vendor: "settings", trash: "settings", "test-label": "settings" };
 
 export function App() {
-  const { page } = useView();
+  const { page, id } = useView();
   const wide = useWide();
   useEffect(() => {
     const opened = takeOpened(); // QR コードから開いたとき
     if (opened) openNumber(opened);
   }, []);
-  useEffect(() => void window.scrollTo(0, 0), [page]);
+  // PC では、一覧の上に詳しい内容を重ねるので、位置を動かさない
+  const place = wide && page === "spend" ? page : `${page}/${id ?? ""}`;
+  useEffect(() => void window.scrollTo(0, 0), [place]);
+  useEffect(() => {
+    if (!wide) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || dialogOpen() || document.querySelector("dialog[open]")) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select")) return;
+      if (e.key === "/") {
+        e.preventDefault();
+        void (nav.current().page === "home" ? Promise.resolve() : nav.push({ page: "home" })).then(() => setTimeout(() => document.getElementById("search")?.focus()));
+      } else if (e.key === "n" && engine.getSnapshot().phase === "ready" && nav.current().page !== "entry") {
+        e.preventDefault();
+        void nav.push({ page: "entry" });
+      }
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [wide]);
   return (
     <>
       {page === "scan" ? <Scan /> : null}
@@ -62,7 +87,7 @@ export function App() {
 
 function Side({ page }: { page: Page }) {
   const item = (p: Page, name: string, icon: IconName) => (
-    <button key={p} className={s.item} aria-current={page === p ? "page" : undefined} onClick={() => void nav.push({ page: p })}>
+    <button key={p} className={s.item} aria-current={(PARENT[page] ?? page) === p ? "page" : undefined} onClick={() => void nav.push({ page: p })}>
       <Icon name={icon} size={18} />
       {name}
     </button>
@@ -82,7 +107,7 @@ function Side({ page }: { page: Page }) {
 }
 function Tabs({ page }: { page: Page }) {
   const tab = ({ page: p, name, icon }: (typeof TABS)[number]) => (
-    <button key={p} className={s.tab} aria-current={page === p ? "page" : undefined} onClick={() => void nav.push({ page: p })}>
+    <button key={p} className={s.tab} aria-current={(PARENT[page] ?? page) === p ? "page" : undefined} onClick={() => void nav.push({ page: p })}>
       <Icon name={icon} size={24} />
       {name}
     </button>
@@ -123,23 +148,23 @@ function Bars({ wide }: { wide: boolean }) {
   );
 }
 
-export const PageHead = ({ title, back, children }: { title: string; back?: boolean; children?: ReactNode }) => (
-  <header className={s.pageHead}>
-    {back && (
-      <button className={s.round} aria-label="戻る" onClick={() => void nav.back()}>
-        <Icon name="back" />
-      </button>
-    )}
-    <h1>{title}</h1>
-    {children}
-  </header>
-);
-
 function Content({ page }: { page: Page }) {
   const wide = useWide();
   switch (page) {
     case "home":
       return <Home />;
+    case "funds":
+      return <Funds />;
+    case "fund-edit":
+      return <FundEdit />;
+    case "spend":
+      return <SpendPage />;
+    case "entry":
+      return <Entry />;
+    case "vendor":
+      return <Vendor />;
+    case "trash":
+      return <Trash />;
     case "settings":
       return (
         <>
@@ -164,42 +189,6 @@ function Content({ page }: { page: Page }) {
   }
 }
 
-function Home() {
-  const { phase, link } = useEngine();
-  const wide = useWide();
-  const today = dateJst(Date.now());
-  const [, m, d] = today.split("-").map(Number);
-  return (
-    <>
-      <PageHead title={`${m}月${d}日 ${WEEK[new Date(`${today}T00:00:00Z`).getUTCDay()]}曜日`}>
-        {!wide && (
-          <button className={s.round} aria-label="メニュー" onClick={() => void nav.push({ page: "menu" })}>
-            <Icon name="menu" />
-          </button>
-        )}
-      </PageHead>
-      {phase !== "ready" ? (
-        <ConnectPanel />
-      ) : (
-        <section className={s.card}>
-          <h2>台帳につながりました</h2>
-          <p className={s.lead}>
-            段階1では、2台で同じ台帳を使えること、ラベルの印刷、QR コードの読み取りを確かめます。研究費と支出は、次の段階でここに出ます。
-          </p>
-          <div className={s.actions}>
-            <button className={s.solid} onClick={() => void nav.push({ page: "test-label" })}>
-              ラベルを試し刷りする
-            </button>
-            <button className={s.line} onClick={() => void nav.push({ page: "scan" })}>
-              ラベルを読み取る
-            </button>
-          </div>
-          <p className={s.sub}>{link?.account}</p>
-        </section>
-      )}
-    </>
-  );
-}
 const Later = ({ title, stage }: { title: string; stage: number }) => (
   <>
     <PageHead title={title} />

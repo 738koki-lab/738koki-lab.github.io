@@ -29,3 +29,7 @@ export function fiscalYear(date: string): number {
   const y = Number(date.slice(0, 4));
   return Number(date.slice(5, 7)) >= 4 ? y : y - 1;
 }
+/** 日付の足し算と、2つの日付の間の日数 */
+export const addDays = (date: string, n: number): string => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+export const daysBetween = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+export const serialOf = (date: string): number => Math.round((Date.parse(`${date}T00:00:00Z`) - SERIAL_ZERO) / DAY_MS);
