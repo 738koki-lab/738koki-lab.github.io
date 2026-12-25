@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>PC 再発注</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#15191E}a:hover{color:#2A62D8}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th{font-weight:500;text-align:left}
+</style>
+</head>
+<body>
+<div class="screen">
+
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-wrap: wrap; background: #E9ECEF; color: #15191E; font-family: 'IBM Plex Sans JP', 'Hiragino Sans', 'Yu Gothic UI', sans-serif; font-size: 14px; line-height: 1.6">
+  <nav aria-label="メイン" style="flex: 1 1 208px; box-sizing: border-box; padding: 26px 14px 20px; display: flex; flex-direction: column; gap: 2px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 10px 22px">
+      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26" fill="#15191E"><path fill-rule="evenodd" d="M0 0h18v18H0zM4 4v10h10V4z"></path><path d="M7 7h4v4H7zM21 0h5v5h-5zM21 9h5v5h-5zM0 21h5v5H0zM9 21h5v5H9zM21 21h5v5h-5z"></path></svg>
+      <span style="font-size: 17px; font-weight: 700; letter-spacing: 0.02em">ラボ台帳</span>
+    </div>
+    
+      <a href="pc-01-home.html" style="display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 12px; border-radius: 10px; text-decoration: none; color: #4C5661; background: transparent; font-weight: 500">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"></path></svg>
+        <span style="flex: 1">ホーム</span>
+        
+      </a>
+    
+      <a href="pc-02-fund.html" style="display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 12px; border-radius: 10px; text-decoration: none; color: #4C5661; background: transparent; font-weight: 500">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4zM4 10h16M8 15h3"></path></svg>
+        <span style="flex: 1">研究費</span>
+        
+      </a>
+    
+      <a href="pc-03-spend.html" style="display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 12px; border-radius: 10px; text-decoration: none; color: #4C5661; background: transparent; font-weight: 500">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"></path></svg>
+        <span style="flex: 1">購入・支出</span>
+        
+      </a>
+    
+      <a href="pc-05-wish.html" style="display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 12px; border-radius: 10px; text-decoration: none; color: #4C5661; background: transparent; font-weight: 500">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"></path></svg>
+        <span style="flex: 1">購入候補</span>
+        
+      </a>
+    
+      <a href="pc-06-reorder.html" style="display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 12px; border-radius: 10px; text-decoration: none; color: #15191E; background: #FFFFFF; font-weight: 600">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"></path></svg>
+        <span style="flex: 1">再発注</span>
+        <span style="min-width: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: #15191E; color: #FFFFFF; font-size: 12px; line-height: 22px; font-weight: 600; text-align: center">3</span>
+      </a>
+    
+      <a href="pc-10-reagents.html" style="display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 12px; border-radius: 10px; text-decoration: none; color: #4C5661; background: transparent; font-weight: 500">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 15h8"></path></svg>
+        <span style="flex: 1">試薬</span>
+        
+      </a>
+    
+      <a href="pc-11-supplies.html" style="display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 12px; border-radius: 10px; text-decoration: none; color: #4C5661; background: transparent; font-weight: 500">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"></path></svg>
+        <span style="flex: 1">消耗品</span>
+        
+      </a>
+    
+      <a href="pc-08-assets.html" style="display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 12px; border-radius: 10px; text-decoration: none; color: #4C5661; background: transparent; font-weight: 500">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H4zM9 20h6M12 16v4"></path></svg>
+        <span style="flex: 1">備品</span>
+        
+      </a>
+    
+    <div style="margin-top: auto; padding-top: 24px; display: flex; flex-direction: column; gap: 10px">
+      <a href="pc-13-settings.html" style="display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 12px; border-radius: 10px; text-decoration: none; color: #4C5661; background: transparent; font-weight: 500"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"></path></svg>設定</a>
+      <div style="padding: 0 12px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #4C5661"><span style="width: 8px; height: 8px; border-radius: 50%; background: #1E7B4F"></span>18:42 に同期しました</div>
+    </div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; margin: 8px 8px 8px 0; padding: 28px 36px 40px; background: #FFFFFF; border-radius: 18px; display: flex; flex-direction: column; gap: 28px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px">
+      <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px"><h1 style="margin: 0; font-size: 24px; font-weight: 600; line-height: 1.4">再発注</h1><p style="margin: 0; color: #4C5661">依頼 3件を、業者ごとにまとめました</p></div>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px"></div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 28px 44px">
+      <div style="flex: 3 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 32px">
+        <section>
+          <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 12px"><h2 style="margin: 0; font-size: 18px; font-weight: 600">代理店A</h2><span style="color: #4C5661">2件で <span style="font-weight: 600; color: #15191E; font-variant-numeric: tabular-nums">51,520円</span></span></div>
+        <article style="display: flex; flex-direction: column; gap: 14px; padding: 20px 0; border-top: 1px solid #DDE1E5">
+          <div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px"><div><h3 style="margin: 0; font-size: 16px; font-weight: 600">KOD One PCR Master Mix <span style="font-family: 'IBM Plex Mono', 'SF Mono', Consolas, monospace; font-size: 13px; font-weight: 400; color: #4C5661">KMM-101</span></h3><p style="margin: 2px 0 0; font-size: 13px; color: #4C5661">今日 16:12 に R26-0042 を使い切り。未開封はありません。</p></div><div style="display: flex; align-items: center; border: 1px solid #B4BCC5; border-radius: 12px; height: 44px"><button aria-label="減らす" style="width: 44px; height: 42px; border: 0; background: transparent; font-size: 20px; color: #15191E">−</button><span style="min-width: 44px; text-align: center; font-weight: 600">2箱</span><button aria-label="増やす" style="width: 44px; height: 42px; border: 0; background: transparent; font-size: 20px; color: #15191E">＋</button></div></div>
+          <div style="display: flex; flex-wrap: wrap; gap: 14px 36px">
+            <div style="flex: 1 1 320px; min-width: 0"><h4 style="margin: 0 0 6px; font-size: 13px; font-weight: 500; color: #4C5661">これまでの注文</h4><ul style="margin: 0; padding: 0; list-style: none"><li style="display: flex; gap: 14px; padding: 7px 0; border-top: 1px solid #E9ECEF; font-size: 13.5px"><span style="flex: none; width: 84px; font-variant-numeric: tabular-nums">2026/11/20</span><span style="flex: none; width: 36px">2箱</span><span style="flex: none; width: 60px; text-align: right; font-variant-numeric: tabular-nums">43,600</span><span><span style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-weight: 500"><span style="flex: none; width: 11px; height: 11px; border-radius: 3px; background: #D9770B"></span>学変A公募</span></span></li><li style="display: flex; gap: 14px; padding: 7px 0; border-top: 1px solid #E9ECEF; font-size: 13.5px"><span style="flex: none; width: 84px; font-variant-numeric: tabular-nums">2026/8/6</span><span style="flex: none; width: 36px">2箱</span><span style="flex: none; width: 60px; text-align: right; font-variant-numeric: tabular-nums">43,600</span><span><span style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-weight: 500"><span style="flex: none; width: 11px; height: 11px; border-radius: 3px; background: #2A62D8"></span>基盤B</span></span></li><li style="display: flex; gap: 14px; padding: 7px 0; border-top: 1px solid #E9ECEF; font-size: 13.5px"><span style="flex: none; width: 84px; font-variant-numeric: tabular-nums">2026/5/14</span><span style="flex: none; width: 36px">1箱</span><span style="flex: none; width: 60px; text-align: right; font-variant-numeric: tabular-nums">21,800</span><span><span style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-weight: 500"><span style="flex: none; width: 11px; height: 11px; border-radius: 3px; background: #2A62D8"></span>基盤B</span></span></li></ul></div>
+            <div style="flex: 0 0 208px"><h4 style="margin: 0 0 6px; font-size: 13px; font-weight: 500; color: #4C5661">今回の研究費と金額</h4><div style="font-size: 15px"><span style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-weight: 600"><span style="flex: none; width: 11px; height: 11px; border-radius: 3px; background: #D9770B"></span>学変A公募</span></div><div style="margin-top: 4px; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums">43,600円</div></div>
+          </div>
+        </article>
+        <article style="display: flex; flex-direction: column; gap: 14px; padding: 20px 0; border-top: 1px solid #DDE1E5">
+          <div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px"><div><h3 style="margin: 0; font-size: 16px; font-weight: 600">EcoRI-HF <span style="font-family: 'IBM Plex Mono', 'SF Mono', Consolas, monospace; font-size: 13px; font-weight: 400; color: #4C5661">R3101S</span></h3><p style="margin: 2px 0 0; font-size: 13px; color: #4C5661">今日 10:05 に R26-0031 を使い切り。未開封はありません。</p></div><div style="display: flex; align-items: center; border: 1px solid #B4BCC5; border-radius: 12px; height: 44px"><button aria-label="減らす" style="width: 44px; height: 42px; border: 0; background: transparent; font-size: 20px; color: #15191E">−</button><span style="min-width: 44px; text-align: center; font-weight: 600">1本</span><button aria-label="増やす" style="width: 44px; height: 42px; border: 0; background: transparent; font-size: 20px; color: #15191E">＋</button></div></div>
+          <div style="display: flex; flex-wrap: wrap; gap: 14px 36px">
+            <div style="flex: 1 1 320px; min-width: 0"><h4 style="margin: 0 0 6px; font-size: 13px; font-weight: 500; color: #4C5661">これまでの注文</h4><ul style="margin: 0; padding: 0; list-style: none"><li style="display: flex; gap: 14px; padding: 7px 0; border-top: 1px solid #E9ECEF; font-size: 13.5px"><span style="flex: none; width: 84px; font-variant-numeric: tabular-nums">2026/9/8</span><span style="flex: none; width: 36px">1本</span><span style="flex: none; width: 60px; text-align: right; font-variant-numeric: tabular-nums">9,900</span><span><span style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-weight: 500"><span style="flex: none; width: 11px; height: 11px; border-radius: 3px; background: #2A62D8"></span>基盤B</span></span></li><li style="display: flex; gap: 14px; padding: 7px 0; border-top: 1px solid #E9ECEF; font-size: 13.5px"><span style="flex: none; width: 84px; font-variant-numeric: tabular-nums">2026/4/22</span><span style="flex: none; width: 36px">1本</span><span style="flex: none; width: 60px; text-align: right; font-variant-numeric: tabular-nums">9,900</span><span><span style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-weight: 500"><span style="flex: none; width: 11px; height: 11px; border-radius: 3px; background: #2A62D8"></span>基盤B</span></span></li></ul></div>
+            <div style="flex: 0 0 208px"><h4 style="margin: 0 0 6px; font-size: 13px; font-weight: 500; color: #4C5661">今回の研究費と金額</h4><div style="font-size: 15px"><span style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-weight: 600"><span style="flex: none; width: 11px; height: 11px; border-radius: 3px; background: #2A62D8"></span>基盤B</span></div><div style="margin-top: 4px; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums"><s style="font-size: 14px; font-weight: 400; color: #4C5661">9,900円</s> 7,920円</div><div style="margin-top: 6px"><span style="display: inline-block; padding: 2px 9px; border-radius: 8px; background: #DDF0E6; color: #14603C; font-size: 13px; font-weight: 600; white-space: nowrap">年度末キャンペーン　1/29まで</span></div></div>
+          </div>
+        </article>
+        </section>
+        <section>
+          <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 12px"><h2 style="margin: 0; font-size: 18px; font-weight: 600">通販サイト</h2><span style="color: #4C5661">1件で <span style="font-weight: 600; color: #15191E; font-variant-numeric: tabular-nums">24,750円</span></span></div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0; border-top: 1px solid #DDE1E5; border-bottom: 1px solid #DDE1E5"><div><h3 style="margin: 0; font-size: 16px; font-weight: 600">フィルター付きチップ 200 µL　5箱</h3><p style="margin: 2px 0 0; font-size: 13px; color: #4C5661">残り2箱で、下限の3箱を下回りました。前回は10/2に5箱。</p></div><button style="height: 44px; padding: 0 18px; border-radius: 12px; font-family: inherit; font-size: 14px; white-space: nowrap; border: 1px solid #B4BCC5; background: #FFFFFF; color: #15191E; font-weight: 500">商品ページを開く</button></div>
+        </section>
+      </div>
+      <section aria-labelledby="mail" style="flex: 2 1 380px; min-width: 0; align-self: flex-start; display: flex; flex-direction: column; gap: 14px; padding: 22px 24px 24px; border-radius: 16px; background: #F2F4F6">
+        <h2 id="mail" style="margin: 0; font-size: 17px; font-weight: 600">代理店A へのメール</h2>
+        <div style="display: flex; flex-direction: column; gap: 6px; font-size: 13.5px"><div style="display: flex; gap: 12px"><span style="width: 40px; color: #4C5661">宛先</span><span>order@example.co.jp</span></div><div style="display: flex; gap: 12px"><span style="width: 40px; color: #4C5661">件名</span><span style="font-weight: 600">注文のお願い（KOD One PCR Master Mix ほか1点）</span></div></div>
+        <div style="white-space: pre-line; padding: 18px 20px; border-radius: 12px; background: #FFFFFF; font-size: 14px; line-height: 1.8">代理店A　ご担当者様
+
+いつもお世話になっております。
+〇〇大学の〇〇です。
+
+次の品を注文いたします。
+納期をお知らせいただけますでしょうか。
+
+1. KOD One PCR Master Mix（KMM-101）　2箱
+2. EcoRI-HF（R3101S）　1本
+
+EcoRI-HF は、年度末キャンペーン（番号 〇〇）の価格でお願いいたします。
+
+お支払いは公費払いでお願いいたします。
+納品先は、〇〇研究室の実験室です。
+
+どうぞよろしくお願いいたします。
+
+〇〇大学 〇〇研究室
+〇〇</div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px"><button style="height: 44px; padding: 0 18px; border-radius: 12px; font-family: inherit; font-size: 14px; white-space: nowrap; border: 0; background: #15191E; color: #FFFFFF; font-weight: 600">メールソフトで開く</button><button style="height: 44px; padding: 0 18px; border-radius: 12px; font-family: inherit; font-size: 14px; white-space: nowrap; border: 1px solid #B4BCC5; background: #FFFFFF; color: #15191E; font-weight: 500">本文をコピー</button></div>
+        <p style="margin: 0; font-size: 13px; color: #4C5661">送ったあとに「発注済みにする」を押すと、2件が購入・支出に「発注中」で入ります。</p>
+        <button style="height: 44px; padding: 0 18px; border-radius: 12px; font-family: inherit; font-size: 14px; white-space: nowrap; border: 1px solid #B4BCC5; background: #FFFFFF; color: #15191E; font-weight: 500; width: 100%">発注済みにする</button>
+      </section>
+    </div>
+  </main>
+</div>
+</div>
+
+</body>
+</html>

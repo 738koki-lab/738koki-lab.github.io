@@ -1,0 +1,53 @@
+@import "./fonts.css";
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#e9ecef, #0e1114);
+  --surface: light-dark(#ffffff, #171b20);
+  --soft: light-dark(#f2f4f6, #22282f);
+  --ink: light-dark(#15191e, #f1f4f6);
+  --sub: light-dark(#4c5661, #a9b4be);
+  --line: light-dark(#dde1e5, #3a434d);
+  --hair: light-dark(#e9ecef, #2a3138);
+  --field: light-dark(#b4bcc5, #5a6572);
+  --solid: light-dark(#15191e, #f1f4f6);
+  --on-solid: light-dark(#ffffff, #171b20);
+  --warn-bg: light-dark(#ffefdb, #3e2a12);
+  --warn: light-dark(#8a4300, #ffc88a);
+  --good-bg: light-dark(#ddf0e6, #12382a);
+  --good: light-dark(#14603c, #9ce0bf);
+  --sans: "IBM Plex Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  --mono: "IBM Plex Mono", "SF Mono", Consolas, monospace;
+  --top: env(safe-area-inset-top, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+h1, h2, h3, p, dl, dd, ul, ol { margin: 0; padding: 0; }
+ul { list-style: none; }
+h1, h2, h3 { font-weight: 600; line-height: 1.4; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; opacity: 0.55; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.popup-done { display: grid; place-items: center; min-height: 100dvh; padding: 32px; text-align: center; }
+#print { display: none; }
+@media print {
+  @page { size: 62mm 29mm; margin: 0; }
+  html, body { background: #fff; }
+  #root { display: none; }
+  #print { display: block; }
+  #print img { display: block; width: 62mm; height: 28.95mm; image-rendering: pixelated; break-after: page; }
+  #print img:last-child { break-after: auto; }
+}
+@media (max-width: 899.9px) { body { font-size: 15px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
