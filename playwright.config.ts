@@ -20,10 +20,10 @@ export default defineConfig({
   },
   projects: [
     { name: "pc", testIgnore: /phone/, use: { ...devices["Desktop Chrome"], ...chromium, viewport: { width: 1440, height: 900 } } },
-    { name: "portrait", testMatch: /layout|funds/, grep: /44 px/, use: { ...devices["Desktop Chrome"], ...chromium, viewport: { width: 1080, height: 1800 } } },
+    { name: "portrait", testMatch: /layout|funds|stock/, grep: /44 px/, use: { ...devices["Desktop Chrome"], ...chromium, viewport: { width: 1080, height: 1800 } } },
     {
       name: "phone",
-      testMatch: /phone|layout|lock|funds/,
+      testMatch: /phone|layout|lock|funds|stock/,
       use: noWebKit
         ? { ...devices["Desktop Chrome"], ...chromium, userAgent: devices["iPhone 15"].userAgent, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
         : { ...devices["iPhone 15"], viewport: { width: 390, height: 844 } },

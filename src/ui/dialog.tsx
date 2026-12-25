@@ -58,17 +58,17 @@ export function DialogHost() {
   );
 }
 
-let toast = "";
+let toast: { text: string; undo?: (() => void) | undefined } = { text: "" };
 let timer: ReturnType<typeof setTimeout> | undefined;
-/** 画面の下に短く出す。 */
-export function say(text: string): void {
+/** 画面の下に短く出す。undo があれば「取り消す」を付け、10秒出しておく。 */
+export function say(text: string, undo?: () => void): void {
   clearTimeout(timer);
-  toast = text;
+  toast = { text, undo };
   listeners.forEach((fn) => fn());
-  if (text) timer = setTimeout(() => say(""), 4000);
+  if (text) timer = setTimeout(() => say(""), undo ? 10_000 : 4000);
 }
 export function Toast() {
-  const text = useSyncExternalStore(
+  const { text, undo } = useSyncExternalStore(
     (fn) => {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -78,6 +78,17 @@ export function Toast() {
   return (
     <div role="status" className={text ? s.toast : s.hidden}>
       {text}
+      {undo && (
+        <button
+          className={s.text}
+          onClick={() => {
+            say("");
+            undo();
+          }}
+        >
+          取り消す
+        </button>
+      )}
     </div>
   );
 }

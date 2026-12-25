@@ -167,3 +167,5 @@ export function takeOpened(): string | null {
   sessionStorage.removeItem(OPEN_KEY);
   return value;
 }
+/** 開けなかった番号を、Google から戻ったあとに試すために残す */
+export const keepOpened = (number: string) => sessionStorage.setItem(OPEN_KEY, number);

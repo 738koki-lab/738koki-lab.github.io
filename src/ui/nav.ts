@@ -2,13 +2,20 @@
 import { useSyncExternalStore } from "react";
 import type { Method, State } from "../core/book";
 
-export type Page = "home" | "funds" | "spend" | "wish" | "reorder" | "reagents" | "supplies" | "assets" | "stock" | "settings" | "menu" | "scan" | "test-label" | "sync" | "fund-edit" | "entry" | "vendor" | "trash";
+export type Page = "home" | "funds" | "spend" | "wish" | "reorder" | "reagents" | "supplies" | "assets" | "stock" | "settings" | "menu" | "scan" | "test-label" | "sync" | "fund-edit" | "entry" | "vendor" | "trash" | "receive" | "own" | "item" | "labels" | "wish-edit" | "asset-edit" | "import";
 export interface View {
   page: Page;
-  /** 開く試薬か消耗品の番号 */
-  number?: string;
   /** 開く行の ID。研究費、支出、業者で使う */
   id?: string;
+  /** 届いた品の登録と、ラベルの印刷で使う */
+  ids?: string[];
+  /** 一覧の、はじめの絞り込み。品目の追加では種類 */
+  tab?: string;
+  /** 開いたらすぐに印刷する */
+  auto?: boolean;
+  /** 購入候補から支出を記録するとき */
+  wish?: string;
+  fund?: string;
   /** 購入・支出の、はじめの絞り込み */
   filter?: { fund?: string; year?: number; state?: State; method?: Method };
 }

@@ -1,12 +1,14 @@
 import { useState } from "react";
-import { balance, deadlineOf, deadlineText, editRow, isOrdered, monthDay, PRIOR, shiftRule, shiftText, statusOf, trashFund, yen, type Book, type Fund } from "../core/book";
+import { addRow, balance, deadlineOf, deadlineText, editRow, isOrdered, monthDay, PRIOR, shiftRule, shiftText, statusOf, trashFund, yen, type Book, type Fund } from "../core/book";
+import { parseYen } from "../core/money";
 import { fiscalYear, isoJst } from "../core/time";
+import { ulid } from "../core/ulid";
 import { ConnectPanel } from "./ConnectPanel";
 import { useWide } from "./device";
 import { Icon } from "./icons";
 import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
-import { comma, Modal, Money, save, StatusTags, todayJst, useBook } from "./parts";
+import { comma, Modal, Money, save, StatusTags, TextField, todayJst, useBook } from "./parts";
 import { engine, useEngine } from "./services";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
@@ -250,6 +252,7 @@ function FundView({ fund, book }: { fund: Fund; book: Book }) {
               ))}
             </dl>
           </section>
+          <University book={book} fund={fund} />
           <Months book={book} fund={fund} year={year} />
         </div>
       </div>
@@ -316,5 +319,64 @@ function Closing({ fund, onClose }: { fund: Fund; onClose: () => void }) {
         </section>
       </div>
     </Modal>
+  );
+}
+
+/** 大学の財務会計の残高との差（仕様 7.12） */
+function University({ book, fund }: { book: Book; fund: Fund }) {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [day, setDay] = useState(todayJst());
+  const [error, setError] = useState("");
+  const last = book.balances.find((r) => r.cells["研究費ID"] === fund.id);
+  const b = balance(book, fund, fiscalYear(todayJst()));
+  const gap = last ? Number(last.cells["残高"]) - (b.alloc - b.used) : 0;
+  const submit = async () => {
+    const n = parseYen(amount);
+    if (n === null || !day) return setError("残高を数字で入れてください。");
+    await save(`${fund.name}の大学の残高`, [addRow("大学の残高", ulid(Date.now()), { 研究費ID: fund.id, 確かめた日: day, 残高: n })]);
+    setOpen(false);
+    setAmount("");
+    setError("");
+  };
+  return (
+    <section>
+      <h2 className={l.heading}>大学の残高との差</h2>
+      {last ? (
+        <p className={gap ? s.warn : l.fine}>
+          {!gap && <Icon name="check" size={18} />}
+          {gap ? `大学の残高のほうが ${yen(Math.abs(gap))} ${gap > 0 ? "多い" : "少ない"}` : "合っています"}
+          （{longDate(String(last.cells["確かめた日"]))}に {yen(Number(last.cells["残高"]))}）
+        </p>
+      ) : (
+        <p className={l.none}>大学の財務会計の残高を入れると、アプリとの差を出します。</p>
+      )}
+      {open ? (
+        <form
+          className={l.form}
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <div className={l.fields}>
+            <TextField label="大学の残高" money value={amount} onChange={setAmount} error={error || undefined} />
+            <TextField label="確かめた日" type="date" value={day} onChange={setDay} />
+          </div>
+          <p className={s.sub}>配分から、使用済みを引いた額と比べます。発注中の分は引きません。</p>
+          <div className={s.actions}>
+            <button className={s.solid}>記録する</button>
+            <button type="button" className={s.quiet} onClick={() => setOpen(false)}>
+              やめる
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button className={s.line} onClick={() => setOpen(true)}>
+          大学の残高を入れる
+        </button>
+      )}
+    </section>
   );
 }

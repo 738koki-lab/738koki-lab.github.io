@@ -1,0 +1,378 @@
+/** 試薬、消耗品、再発注の依頼の計算と、台帳への変更（仕様 7.9、8.3）。研究費の台帳がなくても動く。 */
+import { addRow, editRow, isOrdered, liveRows, longDay, monthDay, type Book, type Method, type Spend } from "./book";
+import { type Cells, type Change, type Copy, type Part, type Row } from "./sync/model";
+import { fiscalYear } from "./time";
+import { ulid } from "./ulid";
+
+export type ItemKind = "試薬" | "消耗品";
+export interface Item {
+  row: Row;
+  id: string;
+  kind: ItemKind;
+  name: string;
+  maker: string;
+  model: string;
+  size: string;
+  unit: string;
+  vendor: string;
+  link: string;
+  price: number | null;
+  hazards: string[];
+  sds: string;
+  kucrs: boolean;
+  shelf: string;
+  low: number | null;
+  usual: number | null;
+}
+export interface Reagent {
+  row: Row;
+  id: string;
+  number: string;
+  item: string;
+  ordered: string | null;
+  vendor: string;
+  delivered: string | null;
+  opened: string | null;
+  finished: string | null;
+  scrapped: boolean;
+  kucrsIn: string | null;
+  kucrsOut: string | null;
+  spend: string;
+}
+export interface Move {
+  row: Row;
+  id: string;
+  item: string;
+  delta: number;
+  at: string;
+  reason: string;
+}
+export interface Request {
+  row: Row;
+  id: string;
+  item: string;
+  count: number;
+  note: string;
+  at: string;
+  by: string;
+  cause: "使い切り" | "下限" | "手で";
+  number: string;
+  state: "依頼中" | "発注済み" | "見送り";
+}
+export interface Stock {
+  items: Map<string, Item>;
+  /** 管理番号の新しい順 */
+  reagents: Reagent[];
+  /** 新しい順 */
+  moves: Move[];
+  requests: Request[];
+}
+export const WARN_HAZARDS = ["急性毒性", "発がん性", "生殖毒性", "変異原性", "腐食性", "爆発性"];
+export const HAZARDS = [...WARN_HAZARDS, "引火性", "酸化性", "高圧ガス", "感作性", "水生環境有害性", "そのほか"];
+
+const text = (r: Row, c: string) => String(r.cells[c] ?? "");
+const maybe = <T extends string | number>(r: Row, c: string) => (r.cells[c] ?? null) as T | null;
+
+export function readStock(copy: Copy): Stock {
+  const items = liveRows(copy, "品目").map(
+    (row): Item => ({
+      row,
+      id: row.id,
+      kind: text(row, "種類") as ItemKind,
+      name: text(row, "品名"),
+      maker: text(row, "メーカー"),
+      model: text(row, "型番"),
+      size: text(row, "内容量"),
+      unit: text(row, "単位"),
+      vendor: text(row, "業者"),
+      link: text(row, "リンク"),
+      price: maybe<number>(row, "単価"),
+      hazards: text(row, "有害性").split(/[,、]/).map((h) => h.trim()).filter(Boolean),
+      sds: text(row, "SDS"),
+      kucrs: text(row, "KUCRS") === "要る",
+      shelf: text(row, "棚番号"),
+      low: maybe<number>(row, "下限"),
+      usual: maybe<number>(row, "いつもの数"),
+    }),
+  );
+  return {
+    items: new Map(items.map((i) => [i.id, i])),
+    reagents: liveRows(copy, "試薬")
+      .map(
+        (row): Reagent => ({
+          row,
+          id: row.id,
+          number: text(row, "管理番号"),
+          item: text(row, "品目ID"),
+          ordered: maybe<string>(row, "注文日"),
+          vendor: text(row, "業者"),
+          delivered: maybe<string>(row, "納品日"),
+          opened: maybe<string>(row, "開封日"),
+          finished: maybe<string>(row, "使い切り日"),
+          scrapped: text(row, "終わり方") === "廃棄",
+          kucrsIn: maybe<string>(row, "KUCRS 入庫の登録日"),
+          kucrsOut: maybe<string>(row, "KUCRS 使い切りの登録日"),
+          spend: text(row, "支出ID"),
+        }),
+      )
+      .sort((a, b) => (a.number && b.number ? b.number.localeCompare(a.number, "en", { numeric: true }) : Number(!!a.number) - Number(!!b.number)) || b.id.localeCompare(a.id)),
+    moves: liveRows(copy, "消耗品の出入り")
+      .map((row): Move => ({ row, id: row.id, item: text(row, "品目ID"), delta: maybe<number>(row, "増減") ?? 0, at: text(row, "日時"), reason: text(row, "理由") }))
+      .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)),
+    requests: liveRows(copy, "再発注の依頼")
+      .map(
+        (row): Request => ({
+          row,
+          id: row.id,
+          item: text(row, "品目ID"),
+          count: maybe<number>(row, "数") ?? 1,
+          note: text(row, "メモ"),
+          at: text(row, "依頼日時"),
+          by: text(row, "依頼者"),
+          cause: text(row, "きっかけ") as Request["cause"],
+          number: text(row, "管理番号"),
+          state: text(row, "状態") as Request["state"],
+        }),
+      )
+      .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)),
+  };
+}
+
+// ---- 試薬 ----
+export type ReagentState = "未開封" | "開封中" | "使い切り";
+export const reagentState = (r: Reagent): ReagentState => (r.finished ? "使い切り" : r.opened ? "開封中" : "未開封");
+/** KUCRS に、まだ登録していないこと */
+export function kucrsMissing(r: Reagent, stock: Stock): ("入庫" | "使い切り")[] {
+  if (!stock.items.get(r.item)?.kucrs) return [];
+  return [...(r.kucrsIn ? [] : ["入庫" as const]), ...(r.finished && !r.kucrsOut ? ["使い切り" as const] : [])];
+}
+export const unopenedOf = (stock: Stock, item: string) => stock.reagents.filter((r) => r.item === item && reagentState(r) === "未開封").length;
+
+// ---- 消耗品 ----
+export const onHand = (stock: Stock, item: string) => stock.moves.filter((m) => m.item === item).reduce((a, m) => a + m.delta, 0);
+export const isLow = (item: Item, count: number) => item.low !== null && count < item.low;
+
+// ---- 注文と依頼 ----
+/** その品目の、これまでの注文。新しい順。品目につながる前の支出は、型番が同じなら含める */
+export const ordersOf = (book: Book, item: Item): Spend[] =>
+  book.spends.filter((s) => s.row.cells["品目ID"] === item.id || (!s.row.cells["品目ID"] && item.model !== "" && s.row.cells["型番"] === item.model));
+export const openRequest = (stock: Stock, item: string) => stock.requests.find((r) => r.item === item && r.state === "依頼中");
+/** 再発注する数の初期値 */
+export const orderCount = (item: Pick<Item, "usual" | "low">, lastCount: number | null) => item.usual ?? lastCount ?? (item.low || 1);
+/** 下限からの依頼の数。出さないときは null */
+export function autoRequest(s: { left: number; low: number | null; requested: boolean; ordered: boolean; usual: number | null; last: number | null }): number | null {
+  if (s.low === null || s.left >= s.low || s.requested || s.ordered) return null;
+  return orderCount(s, s.last);
+}
+export interface Context {
+  stock: Stock;
+  book: Book;
+  today: string;
+  /** 例 2026-12-24T18:42:05+09:00 */
+  at: string;
+  now: number;
+  by: string;
+}
+export const requestRow = (c: Context, item: string, count: number, cause: Request["cause"], more: Cells = {}): Change =>
+  addRow("再発注の依頼", ulid(c.now), { 品目ID: item, 数: count, 依頼日時: c.at, 依頼者: c.by || "（不明）", きっかけ: cause, 状態: "依頼中", ...more });
+
+/** 在庫の増減。減るときは、下限を下回っていたら出す依頼を、条件付きで添える */
+export function moveStock(c: Context, item: Item, delta: number, reason: "取り出した" | "届いた" | "数え直した"): Change[] {
+  const move = addRow("消耗品の出入り", ulid(c.now), { 品目ID: item.id, 増減: delta, 日時: c.at, 理由: reason });
+  if (item.low === null || delta >= 0) return [move];
+  const orders = ordersOf(c.book, item);
+  if (orders.some(isOrdered)) return [move];
+  const request = requestRow(c, item.id, orderCount(item, orders[0]?.count ?? null), "下限");
+  return [move, { ...(request as Extract<Change, { type: "add" }>), unlessStocked: item.id }];
+}
+/** 今回の金額の見込み。税込 */
+export function estimate(item: Item, orders: Spend[], count: number): number | null {
+  const last = orders[0];
+  const unit = last ? (last.price ?? Math.floor(last.amount / Math.max(1, last.count))) : item.price;
+  return unit === null ? null : unit * count;
+}
+export function whenText(at: string, today: string): string {
+  const day = at.slice(0, 10);
+  return day === today ? `今日 ${at.slice(11, 16)}` : day.slice(0, 4) === today.slice(0, 4) ? longDay(day) : day.split("-").map(Number).join("/");
+}
+/** 依頼のわけ */
+export function requestReason(r: Request, item: Item, c: Pick<Context, "stock" | "today">): string {
+  const when = whenText(r.at, c.today);
+  if (r.cause === "使い切り") {
+    const left = unopenedOf(c.stock, item.id);
+    return `${when} に${r.number ? ` ${r.number} を` : ""}使い切り。${left ? `未開封が ${left}${item.unit}あります` : "未開封はありません"}。`;
+  }
+  if (r.cause === "下限") return `残り${onHand(c.stock, item.id)}${item.unit}で、下限の${item.low ?? 0}${item.unit}を下回りました。`;
+  return `${when} に依頼しました。`;
+}
+
+// ---- 発注を確定する ----
+export interface OrderLine {
+  request: Request;
+  item: Item;
+  count: number;
+  amount: number;
+  fund: string;
+  method: Method;
+}
+export function placeOrder(c: Context, vendor: string, lines: OrderLine[]): Part[] {
+  const spends = lines.map((l) => ({
+    l,
+    id: ulid(c.now),
+  }));
+  return [
+    { ledger: "stock", changes: spends.map(({ l, id }) => editRow("再発注の依頼", l.request.row, { 状態: "発注済み", 発注日: c.today, 支出ID: id, 数: l.count })!) },
+    {
+      ledger: "funds",
+      changes: spends.map(({ l, id }) =>
+        addRow("購入・支出", id, {
+          日付: c.today,
+          年度: fiscalYear(c.today),
+          品名: l.item.name,
+          型番: l.item.model,
+          メーカー: l.item.maker,
+          業者: vendor,
+          研究費ID: l.fund,
+          費目: "物品費",
+          数: l.count,
+          単位: l.item.unit,
+          単価: l.amount % l.count === 0 ? l.amount / l.count : null,
+          金額: l.amount,
+          支払い方法: l.method,
+          品物: "はい",
+          品目ID: l.item.id,
+          依頼ID: l.request.id,
+        }),
+      ),
+    },
+  ];
+}
+
+// ---- 届いた品 ----
+export type Manage = { to: "item"; id: string } | { to: "new"; kind: ItemKind; kucrs: boolean } | { to: "none" };
+export interface Arrival {
+  spend: Spend;
+  got: number;
+  /** 届いた分の金額 */
+  amount: number;
+  /** 注文より少ないとき。later は残りを別の行に分ける */
+  rest: "later" | "never" | null;
+  inspected: boolean;
+  label: boolean;
+  kucrs: boolean;
+  manage: Manage;
+  /** 備品として登録するときの区分 */
+  asset: string | null;
+}
+/** 届いた分の金額。端数は、こちらに入れる */
+export const splitAmount = (amount: number, count: number, got: number) => amount - Math.floor(amount / count) * (count - got);
+
+/** 戻り値の reagents は、ラベルを作る試薬の ID */
+export function receive(c: Context, lines: Arrival[], delivered: string, year: number | null): { parts: Part[]; reagents: string[] } {
+  const stock: Change[] = [];
+  const funds: Change[] = [];
+  const reagents: string[] = [];
+  for (const a of lines) {
+    const s = a.spend;
+    const cell = (name: string) => String(s.row.cells[name] ?? "");
+    let itemId = a.manage.to === "item" ? a.manage.id : "";
+    let kind: ItemKind | null = a.manage.to === "item" ? (c.stock.items.get(itemId)?.kind ?? null) : a.manage.to === "new" ? a.manage.kind : null;
+    let kucrs = a.manage.to === "item" ? !!c.stock.items.get(itemId)?.kucrs : a.manage.to === "new" && a.manage.kucrs;
+    const day = s.delivered ?? delivered;
+    if (a.manage.to === "new") {
+      itemId = ulid(c.now);
+      stock.push(
+        addRow("品目", itemId, { 種類: a.manage.kind, 品名: s.name, メーカー: cell("メーカー"), 型番: cell("型番"), 単位: cell("単位") || "個", 業者: s.vendor, 単価: s.price, KUCRS: kucrs ? "要る" : "要らない" }, a.manage.kind === "消耗品" ? { kind: "shelf", year: 0 } : undefined),
+      );
+    } else if (itemId && s.price !== null) {
+      const change = editRow("品目", c.stock.items.get(itemId)!.row, { 単価: s.price });
+      if (change) stock.push(change);
+    }
+    if (kind === "試薬" && a.label)
+      for (let i = 0; i < a.got; i++) {
+        const id = ulid(c.now);
+        reagents.push(id);
+        stock.push(addRow("試薬", id, { 品目ID: itemId, 注文日: s.date, 業者: s.vendor, 納品日: day, "KUCRS 入庫の登録日": kucrs && a.kucrs ? c.today : null, 支出ID: s.id }, { kind: "reagent", year: fiscalYear(day) }));
+      }
+    if (kind === "消耗品") stock.push(addRow("消耗品の出入り", ulid(c.now), { 品目ID: itemId, 増減: a.got, 日時: c.at, 理由: "届いた", 支出ID: s.id }));
+
+    const short = a.got < s.count;
+    const set: Cells = { 納品日: day, 検収日: s.inspected ?? (a.inspected ? day : null), 数: a.got, 金額: a.amount, 品目ID: itemId || cell("品目ID"), ...(year === null ? {} : { 年度: year }) };
+    const change = editRow("購入・支出", s.row, set);
+    if (change) funds.push(change);
+    if (short && a.rest === "later") {
+      const { ID: _i, 版: _v, 更新日時: _t, 更新者: _b, 操作: _o, 削除日時: _d, ...rest } = s.row.cells;
+      funds.push(addRow("購入・支出", ulid(c.now), { ...rest, 数: s.count - a.got, 金額: s.amount - a.amount, 品目ID: itemId || cell("品目ID") }));
+    }
+    if (a.asset) funds.push(...assetRows(c, { ...s, count: a.got, amount: a.amount, delivered: day }, a.asset));
+  }
+  return { parts: [{ ledger: "stock", changes: stock } as Part, { ledger: "funds", changes: funds } as Part].filter((p) => p.changes.length), reagents };
+}
+
+// ---- 備品（7.8） ----
+export const unitPrice = (s: Pick<Spend, "price" | "amount" | "count">) => s.price ?? Math.floor(s.amount / Math.max(1, s.count));
+export function assetClass(price: number, keeps: boolean, liquid: boolean): string | null {
+  if (price >= 100_000) return keeps ? (price >= 500_000 ? "固定資産" : "少額資産") : null;
+  return liquid ? "換金性物品" : null;
+}
+const LIQUID = /PC|パソコン|タブレット|IPAD|スマートフォン|IPHONE|カメラ|モニター|ディスプレイ|レコーダー|ドローン/;
+/** keeps は1年以上使うか、liquid は換金性の高い品かを尋ねる。mark は、手で印を付けられるだけ */
+export function assetAsk(price: number, name: string, item: string): "keeps" | "liquid" | "mark" {
+  if (price >= 100_000) return "keeps";
+  return item === "物品費" && LIQUID.test(name.normalize("NFKC").toUpperCase()) ? "liquid" : "mark";
+}
+export function assetRows(c: Pick<Context, "now">, s: Pick<Spend, "id" | "name" | "price" | "amount" | "count" | "fund" | "delivered">, kind: string): Change[] {
+  return Array.from({ length: s.count }, () => addRow("備品", ulid(c.now), { "名称／規格": s.name, 取得日: s.delivered, 区分: kind, 取得価額: unitPrice(s), 研究費ID: s.fund, 支出ID: s.id, 状態: "使用中" }));
+}
+export function assetNumber(input: string): { value: string; ok: boolean } {
+  const value = input.normalize("NFKC").toUpperCase().replace(/[\s‐‑–—−ー-]/g, "");
+  return { value, ok: /^[A-Z]\d{9}$/.test(value) };
+}
+export const ASSET_KINDS = ["固定資産", "少額資産", "換金性物品", "その他"] as const;
+export const ASSET_STATES = ["使用中", "貸出中", "修理中", "廃棄済み"] as const;
+/** 資産シールと同じ順の項目 */
+export const SEAL = ["資産番号", "管理部局", "保有部署", "名称／規格", "プロジェクト", "購入財源", "取得日", "勘定科目", "耐用月数"] as const;
+
+// ---- 注文のメール ----
+export interface MailInput {
+  vendor: string;
+  contact: string;
+  intro: string;
+  sign: string;
+  place: string;
+  /** 全部の品で同じときだけ */
+  method: Method | null;
+  lines: { name: string; model: string; count: number; unit: string }[];
+}
+export function orderMail(m: MailInput): { subject: string; body: string } {
+  const pay = m.method === "公費払い" || m.method === "法人カード" ? `お支払いは${m.method}でお願いいたします。` : "";
+  const place = m.place.trim();
+  const blocks = [
+    `${m.vendor}　${m.contact ? `${m.contact}様` : "ご担当者様"}`,
+    ["いつもお世話になっております。", m.intro].filter(Boolean).join("\n"),
+    "次の品を注文いたします。\n納期をお知らせいただけますでしょうか。",
+    m.lines.map((l, i) => `${i + 1}. ${l.name}${l.model ? `（${l.model}）` : ""}　${l.count}${l.unit}`).join("\n"),
+    [pay, place && (place.includes("\n") ? `納品先は、次のとおりです。\n${place}` : `納品先は、${place.replace(/(です)?。$/, "")}です。`)].filter(Boolean).join("\n"),
+    "どうぞよろしくお願いいたします。",
+    m.sign,
+  ];
+  const more = m.lines.length - 1;
+  return { subject: `注文のお願い（${m.lines[0]?.name ?? ""}${more > 0 ? ` ほか${more}点` : ""}）`, body: blocks.filter(Boolean).join("\n\n") };
+}
+export const MAIL = /^[^\s@,;?&]+@[^\s@,;?&]+\.[^\s@,;?&]+$/;
+/** 長すぎて開けないときや、宛先の形がおかしいときは null */
+export function mailto(address: string, subject: string, body: string): string | null {
+  if (!MAIL.test(address)) return null;
+  const url = `mailto:${encodeURIComponent(address).replace("%40", "@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.replaceAll("\n", "\r\n"))}`;
+  return url.length > 1800 ? null : url;
+}
+
+// ---- やること ----
+export function stockTodos(stock: Stock): { name: string; detail: string; count: number } | null {
+  const missing = stock.reagents.flatMap((r) => kucrsMissing(r, stock));
+  if (!missing.length) return null;
+  const n = (kind: string) => missing.filter((m) => m === kind).length;
+  const detail = [n("入庫") && `入庫 ${n("入庫")}件`, n("使い切り") && `使い切り ${n("使い切り")}件`].filter(Boolean).join("・");
+  return { name: "KUCRS に登録する", detail, count: missing.length };
+}
+export const assetDetail = (name: string, day: string | null) => `${name}${day ? `（${monthDay(day)} 納品）` : ""}`;

@@ -146,11 +146,17 @@ export function Settings() {
             <div className={s.row}>
               <span>ごみ箱</span>
               <span className={s.value}>
-                {trashList(copies.funds).length}件
+                {trashList(copies).length}件
                 <button className={s.text} aria-label="ごみ箱を開く" onClick={() => void nav.push({ page: "trash" })}>
                   開く
                 </button>
               </span>
+            </div>
+            <div className={s.row}>
+              <span>手元の一覧をまとめて取り込む</span>
+              <button className={s.line} onClick={() => void nav.push({ page: "import" })}>
+                Excel から取り込む
+              </button>
             </div>
             <div className={s.row}>
               <span>すべての記録を書き出す</span>

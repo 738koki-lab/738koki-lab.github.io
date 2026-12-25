@@ -37,5 +37,5 @@ test("カメラが使えなくても、番号で読み取れる", async ({ page 
   await page.getByRole("button", { name: "番号を入力する" }).click();
   await page.getByLabel("番号").fill("51");
   await page.getByRole("button", { name: "開く" }).click();
-  await expect(page.getByText(/R\d\d-0051 を読み取りました/)).toBeVisible();
+  await expect(page.getByText(/R\d\d-0051 は、台帳に見つかりません/)).toBeVisible();
 });

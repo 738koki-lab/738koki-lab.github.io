@@ -3,13 +3,23 @@ import { takeOpened } from "../core/google/oauth";
 import { useWide } from "./device";
 import { dialogOpen, DialogHost, Toast } from "./dialog";
 import { Icon, Logo, type IconName } from "./icons";
-import { nav, useView, type Page } from "./nav";
+import { nav, useView, type Page, type View } from "./nav";
 import { openNumber } from "./open-number";
 import { Entry } from "./Entry";
 import { FundEdit } from "./FundEdit";
 import { Funds } from "./Funds";
 import { Home } from "./Home";
+import { Import } from "./Import";
+import { ItemPage, OwnReagent } from "./ItemForm";
+import { Labels } from "./Labels";
 import { PageHead } from "./PageHead";
+import { useStock } from "./parts";
+import { Reagents } from "./Reagents";
+import { Receive } from "./Receive";
+import { Reorder } from "./Reorder";
+import { AssetEdit, Assets } from "./Assets";
+import { Supplies } from "./Supplies";
+import { Wish, WishEdit } from "./Wish";
 import { SpendPage } from "./Spend";
 import { Trash } from "./Trash";
 import { Vendor } from "./Vendor";
@@ -21,15 +31,15 @@ import { TestLabel } from "./TestLabel";
 import s from "./ui.module.css";
 import { applyUpdate, useUpdateReady } from "./update";
 
-const MENU: { page: Page; name: string; icon: IconName; stage?: number }[] = [
+const MENU: { page: Page; name: string; icon: IconName}[] = [
   { page: "home", name: "ホーム", icon: "home" },
   { page: "funds", name: "研究費", icon: "funds" },
   { page: "spend", name: "購入・支出", icon: "spend" },
-  { page: "wish", name: "購入候補", icon: "wish", stage: 4 },
-  { page: "reorder", name: "再発注", icon: "reorder", stage: 3 },
-  { page: "reagents", name: "試薬", icon: "reagents", stage: 3 },
-  { page: "supplies", name: "消耗品", icon: "supplies", stage: 5 },
-  { page: "assets", name: "備品", icon: "assets", stage: 5 },
+  { page: "wish", name: "購入候補", icon: "wish" },
+  { page: "reorder", name: "再発注", icon: "reorder" },
+  { page: "reagents", name: "試薬", icon: "reagents" },
+  { page: "supplies", name: "消耗品", icon: "supplies" },
+  { page: "assets", name: "備品", icon: "assets" },
 ];
 const TABS: { page: Page; name: string; icon: IconName }[] = [
   { page: "home", name: "ホーム", icon: "home" },
@@ -38,17 +48,46 @@ const TABS: { page: Page; name: string; icon: IconName }[] = [
   { page: "assets", name: "備品", icon: "assets" },
 ];
 /** 詳しい画面を開いている間も、メニューでは元の項目を選んだ状態にする */
-const PARENT: Partial<Record<Page, Page>> = { "fund-edit": "funds", entry: "spend", vendor: "settings", trash: "settings", "test-label": "settings" };
+function parentOf({ page, tab }: View, wide: boolean): Page {
+  const stock = (p: Page): Page => (wide ? p : "stock");
+  switch (page) {
+    case "fund-edit":
+      return "funds";
+    case "entry":
+      return "spend";
+    case "vendor":
+    case "trash":
+    case "test-label":
+    case "import":
+      return "settings";
+    case "wish-edit":
+      return "wish";
+    case "asset-edit":
+      return "assets";
+    case "reagents":
+    case "own":
+    case "receive":
+      return stock("reagents");
+    case "supplies":
+      return stock("supplies");
+    case "item":
+    case "labels":
+      return stock(tab ? "supplies" : "reagents");
+    default:
+      return page;
+  }
+}
 
 export function App() {
-  const { page, id } = useView();
+  const view = useView();
+  const { page, id } = view;
   const wide = useWide();
   useEffect(() => {
     const opened = takeOpened(); // QR コードから開いたとき
-    if (opened) openNumber(opened);
+    if (opened) void openNumber(opened);
   }, []);
   // PC では、一覧の上に詳しい内容を重ねるので、位置を動かさない
-  const place = wide && page === "spend" ? page : `${page}/${id ?? ""}`;
+  const place = wide && ["spend", "reagents", "supplies", "assets", "wish"].includes(page) ? page : `${page}/${id ?? ""}`;
   useEffect(() => void window.scrollTo(0, 0), [place]);
   useEffect(() => {
     if (!wide) return;
@@ -70,14 +109,14 @@ export function App() {
     <>
       {page === "scan" ? <Scan /> : null}
       <div className={s.app} inert={page === "scan"}>
-        {wide && <Side page={page} />}
+        {wide && <Side current={parentOf(view, true)} />}
         <main className={s.main}>
           <div className={s.wrap}>
             <Bars wide={wide} />
             <Content page={page} />
           </div>
         </main>
-        {!wide && <Tabs page={page} />}
+        {!wide && <Tabs current={parentOf(view, false)} />}
       </div>
       <Toast />
       <DialogHost />
@@ -85,11 +124,13 @@ export function App() {
   );
 }
 
-function Side({ page }: { page: Page }) {
+function Side({ current }: { current: Page }) {
+  const wanted = useStock().requests.filter((r) => r.state === "依頼中").length;
   const item = (p: Page, name: string, icon: IconName) => (
-    <button key={p} className={s.item} aria-current={(PARENT[page] ?? page) === p ? "page" : undefined} onClick={() => void nav.push({ page: p })}>
+    <button key={p} className={s.item} aria-current={current === p ? "page" : undefined} onClick={() => void nav.push({ page: p })}>
       <Icon name={icon} size={18} />
       {name}
+      {p === "reorder" && wanted > 0 && <b className={s.badge}>{wanted}</b>}
     </button>
   );
   return (
@@ -105,9 +146,9 @@ function Side({ page }: { page: Page }) {
     </nav>
   );
 }
-function Tabs({ page }: { page: Page }) {
+function Tabs({ current }: { current: Page }) {
   const tab = ({ page: p, name, icon }: (typeof TABS)[number]) => (
-    <button key={p} className={s.tab} aria-current={(PARENT[page] ?? page) === p ? "page" : undefined} onClick={() => void nav.push({ page: p })}>
+    <button key={p} className={s.tab} aria-current={current === p ? "page" : undefined} onClick={() => void nav.push({ page: p })}>
       <Icon name={icon} size={24} />
       {name}
     </button>
@@ -150,6 +191,7 @@ function Bars({ wide }: { wide: boolean }) {
 
 function Content({ page }: { page: Page }) {
   const wide = useWide();
+  const { tab } = useView();
   switch (page) {
     case "home":
       return <Home />;
@@ -181,20 +223,33 @@ function Content({ page }: { page: Page }) {
     case "scan":
       return null;
     case "stock":
-      return <Later title="在庫" stage={3} />;
-    default: {
-      const m = MENU.find((x) => x.page === page)!;
-      return <Later title={m.name} stage={m.stage!} />;
-    }
+    case "reagents":
+      return <Reagents key={tab ?? ""} />;
+    case "supplies":
+      return <Supplies />;
+    case "own":
+      return <OwnReagent />;
+    case "item":
+      return <ItemPage />;
+    case "receive":
+      return <Receive />;
+    case "labels":
+      return <Labels />;
+    case "reorder":
+      return <Reorder />;
+    case "wish":
+      return <Wish />;
+    case "wish-edit":
+      return <WishEdit />;
+    case "assets":
+      return <Assets />;
+    case "asset-edit":
+      return <AssetEdit />;
+    case "import":
+      return <Import />;
   }
 }
 
-const Later = ({ title, stage }: { title: string; stage: number }) => (
-  <>
-    <PageHead title={title} />
-    <p className={s.lead}>この画面は、段階{stage}で使えるようになります。</p>
-  </>
-);
 const Menu = () => (
   <>
     <PageHead title="メニュー" back />

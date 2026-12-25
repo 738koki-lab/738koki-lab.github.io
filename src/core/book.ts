@@ -1,6 +1,7 @@
 /** 研究費と支出の計算（仕様7章）。今日の日付と台帳の値だけを受け取り、画面や通信には触れない。 */
 import type { Value } from "./cells";
-import { sheetOf } from "./schema";
+import type { NumberKind } from "./numbers";
+import { sheetOf, type LedgerKind } from "./schema";
 import type { Cells, Change, Copy, Row } from "./sync/model";
 import { addDays, daysBetween, fiscalYear } from "./time";
 
@@ -78,6 +79,11 @@ export interface Book {
   invoiceVendors: Set<string>;
   /** 資産番号を待っている備品の支出 */
   waitingAssets: Set<string>;
+  assets: Row[];
+  /** ごみ箱のものは含まない */
+  assetNumbers: string[];
+  wishes: Row[];
+  balances: Row[];
   rules: Rules;
 }
 
@@ -108,6 +114,7 @@ function readRules(copy: Copy): Rules {
 }
 
 export function readBook(copy: Copy): Book {
+  const assets = liveRows(copy, "備品");
   const vendors = liveRows(copy, "業者").sort((a, b) => a.id.localeCompare(b.id));
   return {
     funds: liveRows(copy, "研究費")
@@ -168,7 +175,11 @@ export function readBook(copy: Copy): Book {
       .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)),
     vendors,
     invoiceVendors: new Set(vendors.filter((v) => text(v, "請求書も要る") === "はい").map((v) => text(v, "名前"))),
-    waitingAssets: new Set(liveRows(copy, "備品").filter((r) => !r.cells["資産番号"] && r.cells["支出ID"]).map((r) => text(r, "支出ID"))),
+    waitingAssets: new Set(assets.filter((r) => !r.cells["資産番号"] && r.cells["状態"] !== "廃棄済み" && r.cells["支出ID"]).map((r) => text(r, "支出ID"))),
+    assets,
+    assetNumbers: assets.map((r) => text(r, "資産番号")).filter(Boolean),
+    wishes: liveRows(copy, "購入候補"),
+    balances: liveRows(copy, "大学の残高").sort((a, b) => text(b, "確かめた日").localeCompare(text(a, "確かめた日")) || b.id.localeCompare(a.id)),
     rules: readRules(copy),
   };
 }
@@ -399,12 +410,13 @@ export interface Todo {
   due: string | null;
   count: number;
   /** 押したときに開くもの */
-  open: { spend: string } | { fund: string } | { state: State; year: number } | "sync";
+  open: { spend: string } | { fund: string } | { state: State; year: number } | { page: "reagents" | "assets" } | "sync";
 }
 export function remainText(n: number): { text: string; warn: boolean } {
   return { text: n < 0 ? `${-n}日過ぎています` : n === 0 ? "今日まで" : `あと${n}日`, warn: n <= 7 };
 }
-export function todosOf(book: Book, today: string, problems: string[]): Todo[] {
+/** kucrs は、試薬の台帳から数えたもの */
+export function todosOf(book: Book, today: string, problems: string[], kucrs: Pick<Todo, "name" | "detail" | "count"> | null = null): Todo[] {
   const year = fiscalYear(today);
   const dated: Todo[] = [];
   for (const s of book.spends) {
@@ -414,10 +426,25 @@ export function todosOf(book: Book, today: string, problems: string[]): Todo[] {
     const due = cardDue(s, book.rules);
     if (papers.length && due) dated.push({ name: "法人カードの書類を出す", detail: `${s.name}の${papers.join("と")}`, due, count: 1, open: { spend: s.id } });
   }
+  const active = book.funds.filter((f) => f.active);
+  for (const f of active) {
+    const due = deadlineOf(f, today);
+    const { left } = balance(book, f, year);
+    const open = { fund: f.id };
+    if (!f.carries && left > 0 && due >= today && daysBetween(today, due) <= 60) dated.push({ name: "研究費を使い切る", detail: `${f.name}　${yen(left)}`, due, count: 1, open });
+    const report = f.row.cells["次の報告の期限"] as string | null;
+    if (report && daysBetween(today, report) <= 30) dated.push({ name: "報告書を出す", detail: `${f.row.cells["次の報告"] ?? "報告書"}　${f.name}`, due: report, count: 1, open });
+  }
   dated.sort((a, b) => a.due!.localeCompare(b.due!));
   const group = (name: string, list: Spend[], state: State): Todo[] =>
     list.length ? [{ name, detail: list.map((s) => s.name).join("、"), due: null, count: list.length, open: list.length === 1 ? { spend: list[0]!.id } : { state, year: list[0]!.year } }] : [];
-  const gaps = book.funds.filter((f) => f.active).flatMap((f): Todo[] => {
+  const waiting = book.assets.filter((r) => !r.cells["資産番号"] && r.cells["状態"] !== "廃棄済み");
+  const shifts = active.flatMap((f): Todo[] => {
+    const r = shiftOf(book, f, year);
+    const heavy = r.kind === "ok" && (r.shift.judge === "注意" || r.shift.judge === "承認が要る");
+    return heavy ? [{ name: "費目の流用を確かめる", detail: `${f.name}の${r.shift.item}`, due: null, count: 1, open: { fund: f.id } }] : [];
+  });
+  const gaps = active.flatMap((f): Todo[] => {
     const { carryGap } = balance(book, f, year);
     return carryGap ? [{ name: "繰越の額を確かめる", detail: `${f.name}　自動の額より ${yen(Math.abs(carryGap))} ${carryGap > 0 ? "多い" : "少ない"}`, due: null, count: 1, open: { fund: f.id } }] : [];
   });
@@ -427,11 +454,22 @@ export function todosOf(book: Book, today: string, problems: string[]): Todo[] {
     ...group("検収を受ける", book.spends.filter((s) => s.goods && s.delivered && !s.inspected), "やることあり"),
     ...group("前の年度の発注を確かめる", book.spends.filter((s) => s.year < year && isOrdered(s)), "発注中"),
     ...gaps,
+    ...(kucrs ? [{ ...kucrs, due: null, open: { page: "reagents" as const } }] : []),
+    ...shifts,
+    ...(waiting.length
+      ? [{ name: "資産番号を入れる", detail: waiting.map((r) => `${text(r, "名称／規格")}${r.cells["取得日"] ? `（${monthDay(text(r, "取得日"))} 納品）` : ""}`).join("、"), due: null, count: waiting.length, open: { page: "assets" as const } }]
+      : []),
   ];
 }
 
 // ---- 台帳への変更を作る ----
-export const addRow = (sheet: string, id: string, cells: Cells): Change => ({ type: "add", sheet, id, cells: Object.fromEntries(Object.entries(cells).filter(([, v]) => v !== null && v !== "")) });
+export const addRow = (sheet: string, id: string, cells: Cells, number?: { kind: NumberKind; year: number }): Change => ({
+  type: "add",
+  sheet,
+  id,
+  cells: Object.fromEntries(Object.entries(cells).filter(([, v]) => v !== null && v !== "")),
+  ...(number ? { number } : {}),
+});
 /** 変わった列だけの変更にする。何も変わらなければ null */
 export function editRow(sheet: string, row: Row, set: Cells): Change | null {
   const clean = (v: Value | undefined) => (v === undefined || v === "" ? null : v);
@@ -460,6 +498,7 @@ export function restoreFund(copy: Copy, fund: Row): Change[] {
   return [{ sheet: "研究費", r: fund }, ...rows].map(({ sheet, r }) => editRow(sheet, r, { 削除日時: null })!);
 }
 export interface Trashed {
+  ledger: LedgerKind;
   sheet: string;
   row: Row;
   name: string;
@@ -469,9 +508,10 @@ export interface Trashed {
   /** 研究費がごみ箱にあり、先にそちらを戻す必要がある */
   blocked: boolean;
 }
-export function trashList(copy: Copy): Trashed[] {
+export function trashList(copies: Record<LedgerKind, Copy>): Trashed[] {
+  const copy = copies.funds;
   const funds = new Map(allRows(copy, "研究費").map((r) => [r.id, r]));
-  const nameOf = (sheet: string, r: Row) => String(r.cells[sheetOf("funds", sheet).columns.find((c) => ["名前", "品名", "名称／規格"].includes(c.name))?.name ?? ""] ?? "");
+  const nameOf = (sheet: string, r: Row, ledger: LedgerKind = "funds") => String(r.cells[sheetOf(ledger, sheet).columns.find((c) => ["名前", "品名", "名称／規格"].includes(c.name))?.name ?? ""] ?? "");
   const list = ["研究費", "購入・支出", "購入候補", "備品", "業者"].flatMap((sheet) =>
     allRows(copy, sheet)
       .filter(isTrashed)
@@ -480,8 +520,15 @@ export function trashList(copy: Copy): Trashed[] {
         const at = String(row.cells["削除日時"]);
         if (fund?.cells["削除日時"] === at) return []; // 研究費と一緒に入ったもの
         const children = sheet === "研究費" ? restoreFund(copy, row).filter((c) => c.type === "edit" && c.sheet === "購入・支出").length : 0;
-        return [{ sheet, row, name: nameOf(sheet, row), at, with: children, blocked: !!fund && isTrashed(fund) }];
+        return [{ ledger: "funds", sheet, row, name: nameOf(sheet, row), at, with: children, blocked: !!fund && isTrashed(fund) }];
       }),
   );
+  const items = new Map(allRows(copies.stock, "品目").map((r) => [r.id, r]));
+  for (const sheet of ["品目", "試薬"])
+    for (const row of allRows(copies.stock, sheet).filter(isTrashed)) {
+      const item = items.get(String(row.cells["品目ID"]));
+      const name = sheet === "品目" ? nameOf(sheet, row, "stock") : `${text(row, "管理番号")} ${item ? text(item, "品名") : ""}`.trim();
+      list.push({ ledger: "stock", sheet, row, name, at: text(row, "削除日時"), with: 0, blocked: sheet === "試薬" && !!item && isTrashed(item) });
+    }
   return list.sort((a, b) => b.at.localeCompare(a.at));
 }

@@ -15,7 +15,7 @@ import { CAMPAIGNS, LEDGER_KINDS, LEDGER_VERSION, NUMBER_COLUMNS, SCHEMA, SETTIN
 import { StorageError, type Link, type StoredCopy, type store as Store } from "../store";
 import { isoJst } from "../time";
 import { ulid } from "../ulid";
-import { judgeEdit, overlay, parseSheet, resolveConflict, touchedRows, type Change, type Copy, type LiveSheet, type Operation, type Part, type Problem } from "./model";
+import { judgeEdit, lowStock, overlay, parseSheet, resolveConflict, touchedRows, type Change, type Copy, type LiveSheet, type Operation, type Part, type Problem, type Row } from "./model";
 
 export type Phase =
   | "loading"
@@ -155,20 +155,36 @@ export class Engine {
     await this.replaceOp(opId, ({ refused: _, ...op }) => op);
   }
   /** 送れなかった操作をやめる。まだ台帳に書いていない分だけが消える。 */
-  async discard(opId: string): Promise<void> {
-    await this.replaceOp(opId, (op) => ({ ...op, parts: [] }));
+  async discard(opId: string): Promise<boolean> {
+    return this.replaceOp(opId, (op) => ({ ...op, parts: [] }));
   }
-  private async replaceOp(id: string, change: (op: Operation) => Operation): Promise<void> {
-    await this.env.exclusive(async () => {
+  /** 送り終わるか、止まるまで待つ。送り終わったら true */
+  sent(opId: string): Promise<boolean> {
+    return new Promise((done) => {
+      const check = () => {
+        const op = this.snap.ops.find((o) => o.id === opId);
+        if (op && this.snap.busy && !op.conflict && !op.refused) return;
+        stop();
+        done(!op);
+      };
+      const stop = this.subscribe(check);
+      queueMicrotask(check);
+    });
+  }
+  /** まだ送り終わっていなければ直して true。もう無ければ false */
+  private async replaceOp(id: string, change: (op: Operation) => Operation): Promise<boolean> {
+    const found = await this.env.exclusive(async () => {
       const op = (await this.env.store.ops()).find((o) => o.id === id);
-      if (!op) return;
+      if (!op) return false;
       const next = change(op);
       if (next.parts.length) await this.env.store.putOps(next);
       else await this.env.store.deleteOp(id);
       this.render({ ops: await this.env.store.ops() });
       this.env.announce();
+      return true;
     });
     void this.sync([]);
+    return found;
   }
 
   // ---- 台帳の用意 ----
@@ -384,6 +400,7 @@ export class Engine {
     const versions = new Map<string, { version: number; set: Record<string, unknown> }>();
     const numbered: { sheet: string; column: string; id: string; number: string }[] = [];
     const taken = new Set<string>();
+    const added: { sheet: string; row: Row }[] = [];
 
     for (const change of part.changes) {
       const name = change.type === "setting" ? SETTINGS : change.sheet;
@@ -406,6 +423,8 @@ export class Engine {
           versions.set(`${name}/${change.id}`, { version: now.version, set: change.cells });
           continue;
         }
+        // ほかの端末が先に依頼していたり、在庫が足されていたりすれば、依頼を作らない
+        if (change.unlessStocked && !lowStock((s) => [...(live[s]?.copy.rows ?? []), ...added.filter((a) => a.sheet === s).map((a) => a.row)], change.unlessStocked)) continue;
         const own: Record<string, string | number | null> = { ...change.cells };
         if (change.number) {
           const { column } = NUMBER_COLUMNS[change.number.kind];
@@ -415,6 +434,7 @@ export class Engine {
           own[column] = number;
           numbered.push({ sheet: name, column, id: change.id, number });
         }
+        added.push({ sheet: name, row: { id: change.id, version: 1, cells: own } });
         requests.push(appendRow(sheetId, row({ ...own, ID: change.id, 版: 1, 更新日時: at, 更新者: by, 操作: op.id })));
         versions.set(`${name}/${change.id}`, { version: 1, set: own });
       } else {

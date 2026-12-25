@@ -1,13 +1,14 @@
 /** 段階2からの画面で使う部品。 */
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { readBook, type Book, type Fund, type Status } from "../core/book";
-import type { Change, Copy } from "../core/sync/model";
-import { dateJst } from "../core/time";
+import { readStock, type Context, type Item, type Stock } from "../core/stock";
+import type { Change, Copy, Part } from "../core/sync/model";
+import { dateJst, isoJst } from "../core/time";
 import { isIPhone, useWide } from "./device";
 import { confirm, say } from "./dialog";
 import { Icon } from "./icons";
 import { nav } from "./nav";
-import { engine, useEngine } from "./services";
+import { engine, useConnection, useEngine } from "./services";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
 
@@ -18,6 +19,39 @@ export function bookOf(copy: Copy): Book {
   return book;
 }
 export const useBook = (): Book => bookOf(useEngine().copies.funds);
+const stocks = new WeakMap<Copy, Stock>();
+export function stockOf(copy: Copy): Stock {
+  let stock = stocks.get(copy);
+  if (!stock) stocks.set(copy, (stock = readStock(copy)));
+  return stock;
+}
+export const useStock = (): Stock => stockOf(useEngine().copies.stock);
+/** いまの台帳と時刻。操作を作る直前に呼ぶ */
+export function context(): Context {
+  const { copies, link } = engine.getSnapshot();
+  const now = Date.now();
+  return { stock: stockOf(copies.stock), book: bookOf(copies.funds), today: dateJst(now), at: isoJst(now), now, by: link?.account ?? "" };
+}
+/** 操作を記録する。undo は、取り消すときの変更をその場で作る。まだ送っていなければ、操作ごとやめる */
+export async function commit(label: string, parts: Part[], done = "記録しました", undo?: () => Part[]): Promise<string> {
+  const id = await engine.enqueue(label, parts);
+  say(done, undo && (() => void cancel(id, label, undo)));
+  return id;
+}
+export async function cancel(id: string, label: string, undo: () => Part[]): Promise<void> {
+  if (!(await engine.discard(id))) await engine.enqueue(`${label}（取り消し）`, undo());
+  say("取り消しました");
+}
+/** 番号の要る登録ができるか（仕様 5.5） */
+export function useCanNumber(): boolean {
+  const { connected } = useConnection();
+  const { error, readOnly } = useEngine();
+  return connected && navigator.onLine && error !== "retry" && !readOnly;
+}
+export const NEEDS_LINE = "番号を付けるため、Google につながっているときだけ登録できます。";
+export const missingItem = "（品目が見つかりません）";
+export const itemSub = (item: Item) => [item.model, item.size].filter(Boolean).join("　");
+
 export const todayJst = () => dateJst(Date.now());
 export const comma = (n: number) => n.toLocaleString("en-US");
 export const slash = (date: string) => date.split("-").map(Number).join("/");
@@ -155,6 +189,50 @@ export function TextField({ label, value, onChange, error, wide, type = "text", 
     </Field>
   );
 }
+
+export function Stepper({ label, value, unit, min = 1, max = 9999, onChange }: { label: string; value: number; unit: string; min?: number; max?: number; onChange: (n: number) => void }) {
+  return (
+    <span className={l.stepper} role="group" aria-label={label}>
+      <button type="button" aria-label="1つ減らす" disabled={value <= min} onClick={() => onChange(value - 1)}>
+        −
+      </button>
+      <output>
+        {comma(value)}
+        {unit}
+      </output>
+      <button type="button" aria-label="1つ増やす" disabled={value >= max} onClick={() => onChange(value + 1)}>
+        ＋
+      </button>
+    </span>
+  );
+}
+export function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className={l.check}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {label}
+    </label>
+  );
+}
+export function SearchBox({ label, placeholder, value, onChange }: { label: string; placeholder: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label className={l.search}>
+      <Icon name="search" size={16} />
+      <input type="search" aria-label={label} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+export const plain = (v: unknown) => String(v ?? "").normalize("NFKC").toLowerCase();
+/** どれかに、探す文字が含まれるか。番号はハイフンなしでも当たる */
+export const matches = (query: string, ...values: unknown[]) => {
+  const q = plain(query).trim();
+  return values.some((v) => plain(v).includes(q) || plain(v).replaceAll("-", "").includes(q));
+};
+export const Chips = ({ label, tabs, value, onChange }: { label: string; tabs: [string, number][]; value: string; onChange: (v: string) => void }) => (
+  <div className={l.chipRow}>
+    <Choice label={label} look="pill" options={tabs.map(([v, n]) => ({ value: v, label: `${v} ${n}` }))} value={value} onChange={onChange} />
+  </div>
+);
 
 /** 重ねて出す面 */
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {

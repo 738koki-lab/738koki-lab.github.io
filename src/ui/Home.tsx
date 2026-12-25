@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { balance, deadlineOf, deadlineText, remainText, todosOf, toSpend, type Todo } from "../core/book";
+import { onHand, reagentState, stockTodos } from "../core/stock";
 import { daysBetween, fiscalYear } from "../core/time";
 import { ConnectPanel } from "./ConnectPanel";
 import { useWide } from "./device";
@@ -7,7 +8,8 @@ import { Icon } from "./icons";
 import { problemText } from "./messages";
 import { nav } from "./nav";
 import { PageHead } from "./PageHead";
-import { FundName, Money, slash, todayJst, useBook } from "./parts";
+import { HomeRequests } from "./Reorder";
+import { FundName, matches, missingItem, Money, slash, todayJst, useBook, useStock } from "./parts";
 import { useEngine } from "./services";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
@@ -17,6 +19,7 @@ const WEEK = "日月火水木金土";
 export function Home() {
   const { phase, problems } = useEngine();
   const book = useBook();
+  const stock = useStock();
   const wide = useWide();
   const [query, setQuery] = useState("");
   const today = todayJst();
@@ -37,7 +40,8 @@ export function Home() {
     );
   const funds = book.funds.filter((f) => f.active).map((f) => ({ f, b: balance(book, f, year) }));
   const total = funds.reduce((a, x) => a + x.b.left, 0);
-  const todos = todosOf(book, today, problems.map(problemText));
+  const todos = todosOf(book, today, problems.map(problemText), stockTodos(stock));
+  const mine = stock.requests.filter((r) => r.state !== "見送り" && r.cause !== "下限" && r.at.slice(0, 10) === today);
   if (!funds.length)
     return (
       <>
@@ -73,6 +77,26 @@ export function Home() {
             </li>
           ))}
         </ul>
+        {mine.length > 0 && (
+          <section>
+            <h2 className={l.heading}>今日出した依頼 {mine.length}件</h2>
+            <ul className={l.moves}>
+              {mine.map((r) => (
+                <li key={r.id}>
+                  <span>{stock.items.get(r.item)?.name ?? missingItem}</span>
+                  <strong>
+                    {r.count}
+                    {stock.items.get(r.item)?.unit}
+                  </strong>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <button className={l.goRow} onClick={() => void nav.push({ page: "receive" })}>
+          届いた品を登録する
+          <Icon name="next" />
+        </button>
         <button className={`${s.line} ${s.big}`} onClick={() => void nav.push({ page: "entry" })}>
           支出を記録
         </button>
@@ -85,7 +109,7 @@ export function Home() {
       <PageHead title={title}>
         <label className={l.search}>
           <Icon name="search" size={16} />
-          <input id="search" type="search" aria-label="探す" placeholder="品名・型番・業者で探す" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input id="search" type="search" aria-label="探す" placeholder="品名・管理番号・資産番号で探す" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
         <button className={s.solid} onClick={() => void nav.push({ page: "entry" })}>
           支出を記録
@@ -94,7 +118,9 @@ export function Home() {
       {query.trim() ? (
         <Results query={query} />
       ) : (
-        <div className={l.home}>
+        <>
+          <HomeRequests />
+          <div className={l.home}>
           <section>
             <div className={l.sectionHead}>
               <h2>研究費</h2>
@@ -171,7 +197,8 @@ export function Home() {
               </section>
             )}
           </div>
-        </div>
+          </div>
+        </>
       )}
     </>
   );
@@ -191,6 +218,7 @@ export function Bar({ color, alloc, used, ordered, thin }: { color: number; allo
 function openTodo({ open }: Todo): void {
   if (open === "sync") void nav.push({ page: "sync" });
   else if ("spend" in open) void nav.push({ page: "spend", id: open.spend });
+  else if ("page" in open) void nav.push(open.page === "reagents" ? { page: "reagents", tab: "KUCRS 未登録" } : { page: "assets" });
   else if ("fund" in open) void nav.push({ page: "funds", id: open.fund });
   else void nav.push({ page: "spend", filter: open });
 }
@@ -224,14 +252,18 @@ function Todos({ list, today }: { list: Todo[]; today: string }) {
   );
 }
 
-const plain = (v: unknown) => String(v ?? "").normalize("NFKC").toLowerCase();
 function Results({ query }: { query: string }) {
   const book = useBook();
-  const q = plain(query).trim();
-  const has = (...values: unknown[]) => values.some((v) => plain(v).includes(q));
+  const stock = useStock();
+  const has = (...values: unknown[]) => matches(query, ...values);
+  const name = (id: string) => stock.items.get(id)?.name ?? missingItem;
   const funds = book.funds.filter((f) => has(f.name, f.row.cells["課題番号"]));
   const spends = book.spends.filter((x) => has(x.name, x.vendor, x.row.cells["型番"], x.row.cells["メーカー"], x.row.cells["メモ"]));
   const vendors = book.vendors.filter((v) => has(v.cells["名前"], v.cells["担当者"]));
+  const reagents = stock.reagents.filter((r) => has(r.number, name(r.item), stock.items.get(r.item)?.model));
+  const supplies = [...stock.items.values()].filter((i) => i.kind === "消耗品" && has(i.shelf, i.name, i.model));
+  const assets = book.assets.filter((r) => has(r.cells["資産番号"], r.cells["名称／規格"], r.cells["場所"]));
+  const wishes = book.wishes.filter((r) => r.cells["状態"] === "候補" && has(r.cells["品名"], r.cells["型番"], r.cells["メーカー"]));
   const group = (name: string, rows: { id: string; main: string; sub: string; open: () => void }[]) =>
     rows.length > 0 && (
       <section>
@@ -252,10 +284,14 @@ function Results({ query }: { query: string }) {
         </ul>
       </section>
     );
-  if (!funds.length && !spends.length && !vendors.length) return <p>「{query.trim()}」に当てはまる記録はありません。</p>;
+  if (![funds, spends, vendors, reagents, supplies, assets, wishes].some((x) => x.length)) return <p>「{query.trim()}」に当てはまる記録はありません。</p>;
   return (
     <>
       {group("購入・支出", spends.map((x) => ({ id: x.id, main: x.name, sub: [slash(x.date), x.vendor, `${x.amount.toLocaleString("en-US")}円`].filter(Boolean).join("　"), open: () => void nav.push({ page: "spend", id: x.id }) })))}
+      {group("試薬", reagents.map((r) => ({ id: r.id, main: name(r.item), sub: `${r.number || "番号待ち"}　${reagentState(r)}`, open: () => void nav.push({ page: "reagents", id: r.id }) })))}
+      {group("消耗品", supplies.map((i) => ({ id: i.id, main: i.name, sub: `${i.shelf}　残り${onHand(stock, i.id)}${i.unit}`, open: () => void nav.push({ page: "supplies", id: i.id }) })))}
+      {group("備品", assets.map((r) => ({ id: r.id, main: String(r.cells["名称／規格"]), sub: String(r.cells["資産番号"] ?? "番号待ち"), open: () => void nav.push({ page: "assets", id: r.id }) })))}
+      {group("購入候補", wishes.map((r) => ({ id: r.id, main: String(r.cells["品名"]), sub: `${Number(r.cells["見積額"]).toLocaleString("en-US")}円`, open: () => void nav.push({ page: "wish", id: r.id }) })))}
       {group("研究費", funds.map((f) => ({ id: f.id, main: f.name, sub: f.kind, open: () => void nav.push({ page: "funds", id: f.id }) })))}
       {group("業者", vendors.map((v) => ({ id: v.id, main: String(v.cells["名前"]), sub: String(v.cells["注文のしかた"]), open: () => void nav.push({ page: "vendor", id: v.id }) })))}
     </>

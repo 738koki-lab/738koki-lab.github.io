@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { addRow, balance, BASIC_ITEMS, cardBlocked, editRow, GOODS, itemsOf, METHODS, payNotes, PRIOR, type Book, type Method, type Spend } from "../core/book";
 import { parseYen } from "../core/money";
-import type { Cells } from "../core/sync/model";
+import { assetRows } from "../core/stock";
+import type { Cells, Row } from "../core/sync/model";
 import { fiscalYear } from "../core/time";
 import { ulid } from "../core/ulid";
+import { AssetQuestion, assetKind, type AssetAnswer } from "./AssetAsk";
 import { useWide } from "./device";
 import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
-import { Choice, comma, FundName, Modal, Money, save, slash, TextField, todayJst, useBook, useGuard } from "./parts";
+import { Choice, comma, FundName, Modal, Money, save, slash, TextField, todayJst, useBook, useGuard, useStock } from "./parts";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
 
@@ -38,7 +40,12 @@ interface Form {
   stock: string;
 }
 const text = (x: Spend, c: string) => String(x.row.cells[c] ?? "");
-function initial(book: Book, x: Spend | undefined): Form {
+function initial(book: Book, x: Spend | undefined, wish: Row | undefined, fund: string | undefined): Form {
+  if (wish) {
+    const get = (c: string) => String(wish.cells[c] ?? "");
+    const item = get("費目");
+    return { ...initial(book, undefined, undefined, undefined), item, name: get("品名"), model: get("型番"), maker: get("メーカー"), amount: comma(Number(wish.cells["特別価格"] ?? wish.cells["見積額"] ?? 0)), fixed: true, fund: fund ?? null, goods: item === GOODS, note: get("メモ") };
+  }
   if (x)
     return { item: x.item, name: x.name, vendor: x.vendor, count: String(x.count), price: x.price === null ? "" : comma(x.price), amount: comma(x.amount), fixed: true, date: x.date, year: x.year === fiscalYear(x.date) ? "" : String(x.year), fund: x.fund, method: x.method, goods: x.goods, goodsFixed: true, arrived: !!x.delivered, delivered: x.delivered ?? "", inspected: !!x.inspected, model: text(x, "型番"), maker: text(x, "メーカー"), unit: text(x, "単位"), note: text(x, "メモ"), stock: text(x, "品目ID") };
   const active = book.funds.filter((f) => f.active);
@@ -48,15 +55,18 @@ const dateLabel: Record<Method, string> = { 公費払い: "注文した日", 立
 const countOf = (f: Form) => (/^\d{1,6}$/.test(f.count.normalize("NFKC").trim()) ? Number(f.count.normalize("NFKC")) : null);
 
 export function Entry() {
-  const { id } = useView();
+  const view = useView();
   const book = useBook();
-  const spend = book.spends.find((x) => x.id === id);
-  return <Editor key={spend?.id ?? "new"} spend={spend} />;
+  const spend = book.spends.find((x) => x.id === view.id);
+  const wish = book.wishes.find((r) => r.id === view.wish);
+  return <Editor key={spend?.id ?? wish?.id ?? "new"} spend={spend} wish={wish} wishFund={view.fund} />;
 }
-function Editor({ spend }: { spend: Spend | undefined }) {
+function Editor({ spend, wish, wishFund }: { spend: Spend | undefined; wish: Row | undefined; wishFund: string | undefined }) {
   const book = useBook();
   const wide = useWide();
-  const [first] = useState(() => initial(book, spend));
+  const [first] = useState(() => initial(book, spend, wish, wishFund));
+  const [asset, setAsset] = useState<AssetAnswer>(null);
+  const stock = useStock();
   const [f, setForm] = useState(first);
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
   const [past, setPast] = useState(false);
@@ -79,7 +89,12 @@ function Editor({ spend }: { spend: Spend | undefined }) {
   const shown = [...BASIC_ITEMS.filter((i) => every.has(i)), ...[...every].filter((i) => !BASIC_ITEMS.includes(i as never))].filter((i) => !wrongItem || allowed.includes(i) || i === f.item);
   const year = /^\d{4}$/.test(f.year) ? Number(f.year) : f.date ? fiscalYear(f.date) : fiscalYear(todayJst());
   const amount = f.amount.trim() ? parseYen(f.amount) : null;
-  const delivered = f.goods && f.arrived ? f.delivered || f.date : null;
+  // 試薬と消耗品は、届いた品の登録で番号と在庫を作るので、ここでは「発注中」のまま記録する
+  const managed = !spend?.delivered && f.goods && stock.items.has(f.stock);
+  const delivered = f.goods && f.arrived && !managed ? f.delivered || f.date : null;
+  const unit = f.price.trim() ? (parseYen(f.price) ?? 0) : Math.floor((amount ?? 0) / Math.max(1, countOf(f) ?? 1));
+  const assetInput = { price: unit, name: f.name, item: f.item };
+  const asksAsset = !!delivered && !stock.items.has(f.stock) && !!f.name.trim() && amount !== null && !book.assets.some((r) => r.cells["支出ID"] === spend?.id) && !(spend?.delivered && f.name === spend.name);
   const own = (fundId: string, y: number) => (spend && spend.fund === fundId && spend.year === y ? spend.amount : 0);
   const left = (x: (typeof funds)[number]) => balance(book, x, year).left + own(x.id, year);
   const notes = f.date ? payNotes({ method: f.method, date: f.date, item: f.item, goods: f.goods, delivered, vendor: f.vendor.trim(), amount }, book) : [];
@@ -96,6 +111,8 @@ function Editor({ spend }: { spend: Spend | undefined }) {
     if (amount === null) e["amount"] = f.amount.trim() ? "金額を数字で入れてください。" : "金額を入れてください。";
     if (!fund) e["fund"] = "研究費を選んでください。";
     if (wrongItem) e["item"] = `${fund!.name}の費目から選び直してください。`;
+    const kind = asksAsset ? assetKind(assetInput, asset) : null;
+    if (kind === undefined) e["asset"] = "どちらかを選んでください。";
     if (f.year.trim() && !/^20\d\d$/.test(f.year)) e["year"] = "2026 のように入れてください。";
     setErrors(e);
     if (Object.keys(e).length) {
@@ -121,11 +138,17 @@ function Editor({ spend }: { spend: Spend | undefined }) {
       検収日: delivered && f.inspected ? (spend?.inspected ?? delivered) : null,
       メモ: f.note.trim(),
       品目ID: f.stock,
+      ...(wish ? { 候補ID: wish.id } : {}),
     };
     const id = spend?.id ?? ulid(Date.now());
-    await save(spend ? `${f.name.trim()}を直す` : `${f.name.trim()}を記録する`, [spend ? editRow("購入・支出", spend.row, cells) : addRow("購入・支出", id, cells)]);
+    await save(spend ? `${f.name.trim()}を直す` : `${f.name.trim()}を記録する`, [
+      spend ? editRow("購入・支出", spend.row, cells) : addRow("購入・支出", id, cells),
+      ...(kind ? assetRows({ now: Date.now() }, { id, name: f.name.trim(), price: f.price.trim() ? parseYen(f.price) : null, amount: amount!, count: Math.max(1, countOf(f)!), fund: f.fund!, delivered }, kind) : []),
+      ...(wish ? [editRow("購入候補", wish, { 状態: "発注した", 支出ID: id })] : []),
+    ]);
     nav.setGuard(null);
-    void nav.back();
+    if (managed && f.arrived) void nav.replace({ page: "receive", ids: [id] });
+    else void nav.back();
   };
   const choose = (x: Spend) => {
     const active = funds.some((y) => y.id === x.fund);
@@ -204,13 +227,19 @@ function Editor({ spend }: { spend: Spend | undefined }) {
               <button type="button" className={s.text} onClick={() => set({ goods: false, goodsFixed: true })}>
                 品物ではない
               </button>
-              {f.arrived && (
+              {f.arrived && managed && <p className={s.sub}>記録したあと、届いた品の登録を開きます。そこで、番号とラベル、在庫を作ります。</p>}
+              {f.arrived && !managed && (
                 <div className={l.arrived}>
                   <TextField label="届いた日" type="date" value={f.delivered || f.date} onChange={(v) => set({ delivered: v })} />
                   <label className={l.check}>
                     <input type="checkbox" checked={f.inspected} onChange={(e) => set({ inspected: e.target.checked })} />
                     検収を受けた
                   </label>
+                </div>
+              )}
+              {asksAsset && (
+                <div className={l.arrived}>
+                  <AssetQuestion input={assetInput} value={asset} onChange={setAsset} error={errors["asset"]} />
                 </div>
               )}
             </div>
