@@ -2,13 +2,13 @@ import type { Page } from "@playwright/test";
 import { connect, expect, test } from "./helpers";
 
 for (const colorScheme of ["light", "dark"] as const)
-  test(`どの画面も横にはみ出さず、押せるものは 44 px 以上（${colorScheme}）`, async ({ page, google }, info) => {
+  test(`どの画面も横にはみ出さず、押せるものは 44 px 以上（${colorScheme}）`, async ({ page, google, browserName }, info) => {
     await page.emulateMedia({ colorScheme });
     await page.goto("/");
     const check = async (name: string) => {
       await page.evaluate(() => document.fonts.ready);
-      // caret を既定のままにすると、撮る道具がスタイルを差し込み、WebKit では CSP に断られて記録に残る
-      await page.screenshot({ path: info.outputPath(`${name}.png`), caret: "initial" });
+      // WebKit では、撮る道具が必ずスタイルを差し込み、CSP に断られて記録に残る。CSP の検査を優先して撮らない
+      if (browserName !== "webkit") await page.screenshot({ path: info.outputPath(`${name}.png`) });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), name).toBeLessThanOrEqual(0);
       const small = await page.evaluate(() =>
         [...document.querySelectorAll("button, a, textarea, input:not([type=file])")]
