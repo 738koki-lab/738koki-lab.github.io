@@ -13,6 +13,8 @@ const CHANNEL = "oauth";
 const STATE_KEY = "oauth-state";
 /** QR コードから開いた番号。画面を出したときに takeOpened で受け取る */
 const OPEN_KEY = "open";
+/** 共有のリンクから開いた、試薬の台帳の ID。使い始めるか、やめるまで残す */
+const JOIN_KEY = "join";
 const POPUP_TIMEOUT_MS = 5 * 60_000;
 /** 期限ぎりぎりのトークンで通信を始めないための余裕 */
 const EXPIRY_MARGIN_MS = 60_000;
@@ -42,8 +44,13 @@ function newState(way: Way): string {
   return `${way}.${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** 共有された台帳を、Google の画面で選んでもらう。選ぶと、このアプリから開けるようになる */
+export interface Pick {
+  file: string;
+  account: string;
+}
 /** silent があれば、画面を出さずに応答するよう求める。できなければ Google がエラーを返す。 */
-export function authUrl(state: string, selectAccount: boolean, silent?: { account?: string }): string {
+export function authUrl(state: string, selectAccount: boolean, silent?: { account?: string }, pick?: Pick): string {
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: config.googleRedirectUri,
@@ -54,6 +61,8 @@ export function authUrl(state: string, selectAccount: boolean, silent?: { accoun
   if (selectAccount) params.set("prompt", "select_account");
   if (silent) params.set("prompt", "none");
   if (silent?.account) params.set("login_hint", silent.account);
+  // https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker
+  if (pick) for (const [k, v] of Object.entries({ prompt: "consent", trigger_onepick: "true", file_ids: pick.file, login_hint: pick.account })) params.set(k, v);
   return `${AUTH_ENDPOINT}?${params}`;
 }
 
@@ -88,6 +97,8 @@ export function consumeReturn(): ReturnResult {
   // QR コードから開いたとき。認可の画面を経由しても失わないように、先に控える
   const scanned = /^#(R\d{2}-\d{4,}|C-\d{4,})$/i.exec(location.hash)?.[1];
   if (scanned) sessionStorage.setItem(OPEN_KEY, scanned.toUpperCase());
+  const joining = /^#join=([\w-]{5,100})$/.exec(location.hash)?.[1];
+  if (joining) sessionStorage.setItem(JOIN_KEY, joining);
   if (location.hash) history.replaceState(history.state, "", location.pathname);
   const expected = sessionStorage.getItem(STATE_KEY);
   if (!response) return { kind: "none" };
@@ -113,10 +124,10 @@ let cancelPrevious: (() => void) | null = null;
  * 別ウィンドウで認可する。クリックの処理の中で、最初に呼ぶこと。
  * ウィンドウを開けなければ null を返す。
  */
-export function authorizeInPopup(selectAccount: boolean): Promise<AccessToken> | null {
+export function authorizeInPopup(selectAccount: boolean, pick?: Pick): Promise<AccessToken> | null {
   cancelPrevious?.();
   const state = newState("popup");
-  const popup = window.open(authUrl(state, selectAccount), "_blank", "popup,width=520,height=680");
+  const popup = window.open(authUrl(state, selectAccount, undefined, pick), "_blank", "popup,width=520,height=680");
   if (!popup) return null;
   return new Promise<AccessToken>((resolve, reject) => {
     const channel = new BroadcastChannel(CHANNEL);
@@ -142,10 +153,10 @@ export function authorizeInPopup(selectAccount: boolean): Promise<AccessToken> |
 }
 
 /** 画面全体を認可ページに移す。戻ったときはアプリが再起動し、consumeReturn が受け取る。 */
-export function authorizeByRedirect(selectAccount: boolean): void {
+export function authorizeByRedirect(selectAccount: boolean, pick?: Pick): void {
   const state = newState("redirect");
   sessionStorage.setItem(STATE_KEY, state);
-  location.assign(authUrl(state, selectAccount));
+  location.assign(authUrl(state, selectAccount, undefined, pick));
 }
 
 /** 画面を出さない認可に移る。履歴に残さないよう、いまの画面と入れ替える。 */
@@ -169,3 +180,5 @@ export function takeOpened(): string | null {
 }
 /** 開けなかった番号を、Google から戻ったあとに試すために残す */
 export const keepOpened = (number: string) => sessionStorage.setItem(OPEN_KEY, number);
+export const joining = () => sessionStorage.getItem(JOIN_KEY);
+export const stopJoining = () => sessionStorage.removeItem(JOIN_KEY);

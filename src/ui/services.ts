@@ -1,14 +1,14 @@
 /** アプリ全体で1つだけ持つもの。トークン、同期、自動のつなぎ直し、定期の読み込み。 */
 import { useSyncExternalStore } from "react";
 import { ApiError, createRequest, type ApiErrorCode } from "../core/google/http";
-import { authorizeByRedirect, authorizeInPopup, authorizeSilently, cancelSilent, OAuthError, type AccessToken, type OAuthErrorCode, type ReturnResult } from "../core/google/oauth";
+import { authorizeByRedirect, authorizeInPopup, authorizeSilently, cancelSilent, OAuthError, joining, stopJoining, type AccessToken, type OAuthErrorCode, type Pick, type ReturnResult } from "../core/google/oauth";
 import { Drive } from "../core/google/drive";
 import { shouldReconnect } from "../core/google/reconnect";
 import { plain, store } from "../core/store";
 import { Engine, type Snapshot } from "../core/sync/engine";
 import { isIPhone, isWide } from "./device";
 import { dialogOpen } from "./dialog";
-import { checkMaster, hasLock, isUnlocked, showScreen, unlocked } from "./lock";
+import { checkMaster, hasLock, isShared, isUnlocked, showScreen, unlocked } from "./lock";
 import { nav } from "./nav";
 
 // ---- トークン。メモリーだけに持つ ----
@@ -36,6 +36,8 @@ export const engine = new Engine({
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   exclusive: (work) => navigator.locks.request("lab-ledger-google", work) as never,
   master: (account) => checkMaster(drive, account),
+  joining,
+  joined: stopJoining,
   announce: () => channel.postMessage("changed"),
 });
 channel.onmessage = () => void (isUnlocked() && engine.load());
@@ -66,11 +68,11 @@ async function accept(next: AccessToken): Promise<void> {
   await engine.connect();
 }
 /** Google につなぐ。別ウィンドウを開くため、クリックの処理から直接呼ぶ。iPhone では画面全体を移す。 */
-export async function connect(selectAccount = false): Promise<void> {
-  const popup = isIPhone ? null : authorizeInPopup(selectAccount);
+export async function connect(selectAccount = false, pick?: Pick): Promise<void> {
+  const popup = isIPhone ? null : authorizeInPopup(selectAccount, pick);
   if (!popup) {
     nav.keep();
-    return authorizeByRedirect(selectAccount);
+    return authorizeByRedirect(selectAccount, pick);
   }
   try {
     await accept(await popup);
@@ -188,7 +190,7 @@ export async function start(returned: Exclude<ReturnResult, { kind: "popup" }>, 
     if (document.visibilityState !== "visible") return;
     if (token && !live()) emit(); // 期限が切れたことを画面に出す
     if (!hasToken()) return void reconnect(false);
-    if (!isWide()) return;
+    if (!isWide() && !isShared()) return;
     const both = Date.now() - fundsAt >= FUNDS_EVERY_MS;
     if (both) fundsAt = Date.now();
     void engine.sync(both ? undefined : ["stock"]);

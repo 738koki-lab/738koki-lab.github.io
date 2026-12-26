@@ -2,14 +2,14 @@ import { useState } from "react";
 import { balance, cardBlocked, editRow, METHODS, type Fund, type Method } from "../core/book";
 import { suggestFund } from "../core/advise";
 import { parseYen } from "../core/money";
-import { estimate, mailto, orderMail, ordersOf, placeOrder, requestReason, type Item, type Request } from "../core/stock";
+import { estimate, lastKnown, mailto, orderMail, ordersOf, placeOrder, requestReason, type Item, type Request } from "../core/stock";
 import { fiscalYear } from "../core/time";
 import { ConnectPanel } from "./ConnectPanel";
 import { useWide } from "./device";
-import { say } from "./dialog";
+import { confirm, say } from "./dialog";
 import { nav } from "./nav";
 import { PageHead } from "./PageHead";
-import { Choice, comma, commit, context, FundName, Modal, Stepper, TextField, todayJst, useBook, useStock } from "./parts";
+import { Choice, comma, commit, context, FundName, Modal, nameOf, Stepper, TextField, todayJst, useBook, useStock } from "./parts";
 import { Orders, shortDay } from "./Reagents";
 import { engine, useEngine } from "./services";
 import l from "./ledger.module.css";
@@ -41,6 +41,19 @@ export function useWanted(counts: Record<string, number> = {}): Wanted[] {
     });
 }
 
+/** 自分の支出にないとき、試薬と消耗品の台帳から分かる前回の注文を出す */
+function KnownOrder({ item }: { item: Item }) {
+  const known = lastKnown(useStock(), item);
+  if (!known) return <span className={s.sub}>まだありません</span>;
+  return (
+    <span className={s.sub}>
+      {shortDay(known.date)}　{known.vendor}　{known.count}
+      {item.unit}
+      {item.price !== null && `　単価 ${comma(item.price)}円`}
+    </span>
+  );
+}
+
 export function Reorder() {
   const { phase } = useEngine();
   const wide = useWide();
@@ -70,6 +83,7 @@ export function Reorder() {
 
 function Group({ vendor, rows, setCount }: { vendor: string; rows: Wanted[]; setCount: (id: string, n: number) => void }) {
   const stock = useStock();
+  const budget = useBook().funds.some((f) => f.active);
   const known = rows.every((r) => r.amount !== null);
   const total = rows.reduce((a, r) => a + (r.amount ?? 0), 0);
   const today = todayJst();
@@ -96,6 +110,7 @@ function Group({ vendor, rows, setCount }: { vendor: string; rows: Wanted[]; set
                     {w.item.name} <span className={l.mono}>{w.item.model}</span>
                   </strong>
                   <span className={l.under}>{requestReason(w.request, w.item, { stock, today })}</span>
+                  <span className={l.under}>依頼した人：{nameOf(w.request.by)}</span>
                   {w.request.note && <span className={l.under}>メモ：{w.request.note}</span>}
                 </div>
                 <Stepper label={`${w.item.name}の数`} value={w.count} unit={w.item.unit} onChange={(n) => setCount(w.request.id, n)} />
@@ -103,11 +118,11 @@ function Group({ vendor, rows, setCount }: { vendor: string; rows: Wanted[]; set
               <div className={l.wantedBody}>
                 <div>
                   <h3 className={l.label}>これまでの注文</h3>
-                  {w.orders.length ? <Orders list={w.orders} unit={w.item.unit} now={vendor} /> : <p className={s.sub}>まだありません。</p>}
+                  {w.orders.length ? <Orders list={w.orders} unit={w.item.unit} now={vendor} /> : <KnownOrder item={w.item} />}
                 </div>
                 <div>
-                  <h3 className={l.label}>今回の研究費と金額</h3>
-                  {w.fund ? <FundName fund={w.fund} /> : <span className={s.sub}>足りる研究費がありません</span>}
+                  <h3 className={l.label}>{budget ? "今回の研究費と金額" : "金額の見込み"}</h3>
+                  {w.fund ? <FundName fund={w.fund} /> : budget && <span className={s.sub}>足りる研究費がありません</span>}
                   <strong className={l.large}>{w.amount === null ? "金額はあとで入れる" : `${comma(w.amount)}円`}</strong>
                 </div>
               </div>
@@ -164,6 +179,7 @@ const methodOf = (w: Wanted): Method => w.orders[0]?.method ?? "公費払い";
 function Order({ vendor, rows }: { vendor: string; rows: Wanted[] }) {
   const book = useBook();
   const [placing, setPlacing] = useState(false);
+  const active = book.funds.filter((f) => f.active);
   const row = book.vendors.find((v) => v.cells["名前"] === vendor);
   const cell = (c: string) => String(row?.cells[c] ?? "");
   const way = row ? cell("注文のしかた") : "";
@@ -183,8 +199,8 @@ function Order({ vendor, rows }: { vendor: string; rows: Wanted[] }) {
   const copy = () => navigator.clipboard.writeText(text).then(() => say("本文をコピーしました"), () => say("コピーできませんでした。本文を選んでコピーしてください"));
   const done = (
     <>
-      <p className={s.sub}>注文したあとに「発注済みにする」を押すと、{rows.length}件が購入・支出に「発注中」で入ります。</p>
-      <button className={s.line} onClick={() => setPlacing(true)}>
+      <p className={s.sub}>注文したあとに「発注済みにする」を押すと、{rows.length}件が{active.length ? "購入・支出に「発注中」で入り" : "「発注済み」にな"}{active.length ? "ます" : "ります"}。共有している人にも知らせます。</p>
+      <button className={s.line} onClick={() => (active.length ? setPlacing(true) : void plainOrder(vendor, rows))}>
         発注済みにする
       </button>
     </>
@@ -272,6 +288,14 @@ function Order({ vendor, rows }: { vendor: string; rows: Wanted[] }) {
   );
 }
 
+/** 研究費を使わない人の発注。研究費の台帳には書かない */
+async function plainOrder(vendor: string, rows: Wanted[]): Promise<void> {
+  const list = rows.map((w) => `${w.item.name}　${w.count}${w.item.unit}`).join("\n");
+  if (!(await confirm({ title: "発注済みにしますか", body: `${list}\n届いたら「届いた品を登録する」から登録します。`, action: "発注済みにする" }))) return;
+  const c = context();
+  await commit(`${vendor}に発注する`, placeOrder(c, vendor, rows.map((w) => ({ request: c.stock.requests.find((r) => r.id === w.request.id)!, item: w.item, count: w.count, amount: 0, fund: "", method: "公費払い" }))), `${rows.length}件を発注済みにしました`);
+}
+
 function Place({ vendor, rows, onClose }: { vendor: string; rows: Wanted[]; onClose: () => void }) {
   const book = useBook();
   const today = todayJst();
@@ -342,6 +366,7 @@ function Place({ vendor, rows, onClose }: { vendor: string; rows: Wanted[]; onCl
 
 /** ホームの、再発注の依頼 */
 export function HomeRequests() {
+  const budget = useBook().funds.some((f) => f.active);
   const list = useWanted();
   const stock = useStock();
   const today = todayJst();
@@ -358,7 +383,7 @@ export function HomeRequests() {
             <th scope="col">品名</th>
             <th scope="col">数</th>
             <th scope="col">前回の注文</th>
-            <th scope="col">研究費の候補</th>
+            {budget && <th scope="col">研究費の候補</th>}
             <th>
               <span className={l.hiddenText}>注文</span>
             </th>
@@ -387,10 +412,10 @@ export function HomeRequests() {
                       </span>
                     </>
                   ) : (
-                    "まだありません"
+                    <KnownOrder item={w.item} />
                   )}
                 </td>
-                <td>{w.fund ? <FundName fund={w.fund} /> : "足りる研究費がありません"}</td>
+                {budget && <td>{w.fund ? <FundName fund={w.fund} /> : "足りる研究費がありません"}</td>}
                 <td>
                   <button className={l.toOrder} aria-label={`${w.item.name}の注文へ`} onClick={() => void nav.push({ page: "reorder" })}>
                     注文へ

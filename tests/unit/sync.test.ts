@@ -1,9 +1,9 @@
 /** 仕様6章と13章の場面を、模擬の Google に対して確かめる。 */
 import { beforeEach, expect, test } from "vitest";
 import { ApiError, createRequest } from "../../src/core/google/http";
-import type { LedgerKind } from "../../src/core/schema";
+import { ADDED, type LedgerKind } from "../../src/core/schema";
 import type { store as Store, StoredCopy, Link } from "../../src/core/store";
-import { Engine } from "../../src/core/sync/engine";
+import { Engine, type EngineEnv } from "../../src/core/sync/engine";
 import type { Cells, Operation, Part } from "../../src/core/sync/model";
 import { ulid } from "../../src/core/ulid";
 import { FakeGoogle } from "../fake-google";
@@ -44,7 +44,7 @@ interface Device {
   token: string | null;
   slept: number[];
 }
-async function device(store = memoryStore()): Promise<Device> {
+async function device(store = memoryStore(), more: Partial<EngineEnv> = {}): Promise<Device> {
   let tail: Promise<unknown> = Promise.resolve();
   const d: Device = { store, online: true, token: "token-1", slept: [], engine: null! };
   d.engine = new Engine({
@@ -63,6 +63,7 @@ async function device(store = memoryStore()): Promise<Device> {
       return run;
     },
     announce: () => {},
+    ...more,
   });
   await d.engine.load();
   return d;
@@ -334,7 +335,7 @@ test("シートが消されたら、次の読み込みで作り直す", async ()
 
 test("台帳のほうが新しければ、読むだけにする", async () => {
   const d = await connected();
-  google.edit("stock", "設定", 1, { 値: "2" });
+  google.edit("stock", "設定", 1, { 値: "3" });
   await d.engine.sync();
   expect(d.engine.getSnapshot().readOnly).toBe(true);
   await put(d, "足す", add("品目", ulid(), item("A")));
@@ -377,4 +378,67 @@ test("つながらない2台で下限を下回っても、依頼は1件だけ。
   await a.engine.sync();
   expect(google.records("stock", "再発注の依頼")).toHaveLength(1);
   expect(a.engine.getSnapshot().ops).toEqual([]);
+});
+
+/** 版1の台帳に戻す。右端の列を外し、本人が足した列を1つ置く */
+function downgrade(): void {
+  for (const [title, names] of Object.entries(ADDED.stock)) {
+    const sheet = google.sheet("stock", title);
+    const keep = sheet.rows[0]!.map((h, i) => (names.some((c) => c.name === h) ? -1 : i)).filter((i) => i >= 0);
+    sheet.rows = sheet.rows.map((r, n) => [...keep.map((i) => r[i] ?? null), n ? "自分のメモ" : "本人の列"]);
+    sheet.columnCount = keep.length + 1;
+  }
+  const settings = google.sheet("stock", "設定").rows;
+  settings.find((r) => r[0] === "台帳の版")![1] = "1";
+}
+
+test("版1の台帳には、右端に列を足す。本人の列と記録は変えず、2回目は何もしない", async () => {
+  const a = await connected();
+  const id = ulid();
+  await put(a, "追加", { ledger: "stock", changes: [{ type: "add", sheet: "品目", id, cells: item("試薬A") }, { type: "add", sheet: "試薬", id: ulid(), cells: { 管理番号: "R26-0001", 品目ID: id } }] });
+  downgrade();
+  const old = structuredClone(google.records("stock", "試薬"));
+  const [b, c] = [await device(), await device()];
+  await b.engine.connect();
+  await c.engine.connect();
+  const now = google.records("stock", "試薬");
+  expect(now).toHaveLength(1);
+  expect(now[0]).toMatchObject({ ...old[0], 本人の列: "自分のメモ", 買った人: null });
+  expect(google.sheet("stock", "試薬").rows[0]!.filter((h) => h === "買った人")).toHaveLength(1);
+  expect(google.records("stock", "設定").find((r) => r["キー"] === "台帳の版")!["値"]).toBe("2");
+  expect(b.engine.getSnapshot().problems).toEqual([]);
+  google.log = [];
+  await b.engine.sync();
+  expect(google.log.filter((l) => l.startsWith("POST"))).toEqual([]);
+  await put(b, "直す", { ledger: "stock", changes: [{ type: "edit", sheet: "試薬", id: String(now[0]!["ID"]), version: 1, before: {}, set: { 開封した人: "佐藤" } }] });
+  expect(google.records("stock", "試薬")[0]).toMatchObject({ 開封した人: "佐藤", 本人の列: "自分のメモ" });
+});
+
+test("共有された台帳は、本人が選ぶまで開けず、選ぶと自分の研究費の台帳と一緒に使える", async () => {
+  await connected();
+  const stock = [...google.files.values()].find((f) => f.appProperties["labLedger"] === "stock")!;
+  const theirs = google.guest("partner@example.com");
+  globalThis.fetch = theirs.fetch as typeof fetch;
+  let invited: string | null = stock.id;
+  const make = () => device(memoryStore(), { joining: () => invited, joined: () => (invited = null) });
+  const b = await make();
+  await b.engine.connect();
+  expect(b.engine.getSnapshot()).toMatchObject({ phase: "join", invite: { file: stock.id, open: false } });
+  expect(theirs.files.size).toBe(0); // 自分の台帳を、まだ作らない
+  stock.people!.push({ id: "p1", type: "user", role: "writer", emailAddress: "partner@example.com" });
+  theirs.pick(stock.id);
+  await b.engine.connect();
+  expect(b.engine.getSnapshot().invite!.open).toBe(true);
+  await b.engine.join();
+  expect(b.engine.getSnapshot()).toMatchObject({ phase: "ready", link: { files: { stock: stock.id } }, invite: null });
+  expect(invited).toBeNull();
+  expect([...theirs.files.values()].filter((f) => f.appProperties["labLedger"] === "stock")).toHaveLength(1);
+  // もう1台では、リンクなしで同じ台帳になる
+  const c = await make();
+  await c.engine.connect();
+  expect(c.engine.getSnapshot().link).toEqual(b.engine.getSnapshot().link);
+  // 共有をやめられたら、作り直さずに知らせる
+  stock.people = [];
+  await b.engine.sync();
+  expect(b.engine.getSnapshot().phase).toBe("missing");
 });

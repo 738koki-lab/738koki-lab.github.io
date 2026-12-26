@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { editRow, isOrdered, monthDay } from "../core/book";
-import { isLow, moveStock, onHand, openRequest, ordersOf, type Item } from "../core/stock";
+import { isLow, moveStock, onHand, openOrder, openRequest, ordersOf, type Item } from "../core/stock";
 import type { Change, Part } from "../core/sync/model";
 import { isoJst } from "../core/time";
 import { ConnectPanel } from "./ConnectPanel";
@@ -10,8 +10,8 @@ import { Icon } from "./icons";
 import { LabelImage, labelOf } from "./Labels";
 import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
-import { Chips, commit, context, matches, Modal, SearchBox, Stepper, useBook, useStock } from "./parts";
-import { AskRequest, Orders, shortDay, StockTabs } from "./Reagents";
+import { Chips, commit, context, matches, Modal, nameOf, SearchBox, Stepper, useBook, useStock } from "./parts";
+import { AskRequest, Orders, orderText, shortDay, StockTabs } from "./Reagents";
 import { useEngine } from "./services";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
@@ -132,7 +132,7 @@ export function Supplies() {
                         </td>
                         <td>{item.low === null ? "" : `${item.low}${item.unit}`}</td>
                         <td>{last && `${shortDay(last.date)}　${last.count}${item.unit}`}</td>
-                        <td>{openRequest(stock, item.id) ? <span className={l.tag} data-tone="warn">依頼中</span> : last && isOrdered(last) ? "発注中" : ""}</td>
+                        <td>{openRequest(stock, item.id) ? <span className={l.tag} data-tone="warn">依頼中</span> : (last && isOrdered(last)) || openOrder(context(), item.id) ? "発注中" : ""}</td>
                       </tr>
                     );
                   })}
@@ -182,6 +182,24 @@ export function Supplies() {
   );
 }
 
+type Reason = "取り出した" | "届いた" | "数え直した";
+/** 在庫の増減を記録する。spend は、届いた品の発注と結ぶ番号 */
+export async function recordMove(item: Item, delta: number, reason: Reason, text: string, spend = ""): Promise<void> {
+  const c = context();
+  const changes = moveStock(c, c.stock.items.get(item.id)!, delta, reason, spend);
+  const ids = changes.flatMap((x) => (x.type === "add" ? [x.id] : []));
+  const undo = (): Part[] => {
+    const now = context().stock;
+    const at = isoJst(Date.now());
+    const gone = (sheet: string, row: Parameters<typeof editRow>[1] | undefined): Change[] => (row ? [editRow(sheet, row, { 削除日時: at })!] : []);
+    const request = now.requests.find((r) => ids.includes(r.id) && r.state === "依頼中");
+    return [{ ledger: "stock", changes: [...gone("消耗品の出入り", now.moves.find((m) => ids.includes(m.id))?.row), ...gone("再発注の依頼", request?.row)] }];
+  };
+  await commit(`${item.name}を${reason}`, [{ ledger: "stock", changes }], text, undo);
+  const made = context().stock.requests.find((r) => ids.includes(r.id));
+  if (made) say(`${text} 下限を下回ったので、${made.count}${item.unit}の再発注を依頼しました`, () => void commit(`${item.name}の取り消し`, undo(), "取り消しました"));
+}
+
 function Detail({ item }: { item: Item }) {
   const wide = useWide();
   const stock = useStock();
@@ -192,28 +210,17 @@ function Detail({ item }: { item: Item }) {
   const orders = ordersOf(book, item);
   const waiting = orders.filter(isOrdered);
   const requested = openRequest(stock, item.id);
+  const ordered = openOrder(context(), item.id);
   const low = isLow(item, n);
   const label = labelOf(stock, item.id);
 
-  const move = async (delta: number, reason: "取り出した" | "届いた" | "数え直した", text: string) => {
-    const c = context();
-    const changes = moveStock(c, c.stock.items.get(item.id)!, delta, reason);
-    const ids = changes.flatMap((x) => (x.type === "add" ? [x.id] : []));
-    const undo = (): Part[] => {
-      const now = context().stock;
-      const at = isoJst(Date.now());
-      const gone = (sheet: string, row: Parameters<typeof editRow>[1] | undefined): Change[] => (row ? [editRow(sheet, row, { 削除日時: at })!] : []);
-      const request = now.requests.find((r) => ids.includes(r.id) && r.state === "依頼中");
-      return [{ ledger: "stock", changes: [...gone("消耗品の出入り", now.moves.find((m) => ids.includes(m.id))?.row), ...gone("再発注の依頼", request?.row)] }];
-    };
-    await commit(`${item.name}を${reason}`, [{ ledger: "stock", changes }], text, undo);
-    const made = context().stock.requests.find((r) => ids.includes(r.id));
-    if (made) say(`${text} 下限を下回ったので、${made.count}${item.unit}の再発注を依頼しました`, () => void commit(`${item.name}の取り消し`, undo(), "取り消しました"));
-  };
+  const move = (delta: number, reason: Reason, text: string) => recordMove(item, delta, reason, text);
   const note = requested
-    ? `${shortDay(requested.at.slice(0, 10))}に、${requested.count}${item.unit}の再発注を依頼しました。`
+    ? orderText(item, requested, undefined)
     : waiting.length
       ? `${shortDay(waiting[0]!.date)}に注文した${waiting[0]!.count}${item.unit}が、届くのを待っています。`
+      : ordered
+        ? orderText(item, undefined, ordered)
       : item.low === null
         ? "下限を決めると、少なくなったときに再発注を依頼します。"
         : low
@@ -291,7 +298,10 @@ function Detail({ item }: { item: Item }) {
                   <span>
                     {monthDay(m.at.slice(0, 10))} {m.at.slice(11, 16)}
                   </span>
-                  <span>{m.reason}</span>
+                  <span>
+                    {m.reason}
+                    {m.by && <span className={l.under}>{nameOf(m.by)}</span>}
+                  </span>
                   <strong>{m.delta > 0 ? `+${m.delta}` : `−${-m.delta}`}</strong>
                 </li>
               ))}

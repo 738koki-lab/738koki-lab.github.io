@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, type ApiErrorCode } from "../core/google/http";
+import { joining } from "../core/google/oauth";
 import { MIN_LENGTH } from "../core/lock";
 import { confirm, DialogHost } from "./dialog";
 import { Logo } from "./icons";
@@ -66,7 +67,11 @@ function Connect({ error }: { error: string }) {
   const { error: auth } = useConnection();
   return (
     <>
-      <p>この端末で使うのは、はじめてです。台帳のある Google アカウントでつなぎ、マスターパスワードを入れてください。</p>
+      {joining() ? (
+        <p>試薬の台帳が共有されています。共有された Google アカウントでつなぎ、自分用のマスターパスワードを決めてください。</p>
+      ) : (
+        <p>この端末で使うのは、はじめてです。台帳のある Google アカウントでつなぎ、マスターパスワードを入れてください。</p>
+      )}
       <Problem text={auth ? AUTH_MESSAGES[auth] : error} />
       <button className={`${s.solid} ${s.big}`} onClick={() => void connect(true)}>
         Google ドライブにつなぐ

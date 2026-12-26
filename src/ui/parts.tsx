@@ -1,13 +1,15 @@
 /** 段階2からの画面で使う部品。 */
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { readBook, type Book, type Fund, type Status } from "../core/book";
-import { readStock, type Context, type Item, type Stock } from "../core/stock";
+import { NAME_KEY, readStock, STUDENTS_KEY, splitNames, type Context, type Item, type Stock } from "../core/stock";
 import type { Change, Copy, Part } from "../core/sync/model";
 import { dateJst, isoJst } from "../core/time";
 import { isIPhone, useWide } from "./device";
 import { confirm, say } from "./dialog";
 import { Icon } from "./icons";
+import { isShared } from "./lock";
 import { nav } from "./nav";
+import { chosenName } from "./shared-name";
 import { engine, useConnection, useEngine } from "./services";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
@@ -30,7 +32,16 @@ export const useStock = (): Stock => stockOf(useEngine().copies.stock);
 export function context(): Context {
   const { copies, link } = engine.getSnapshot();
   const now = Date.now();
-  return { stock: stockOf(copies.stock), book: bookOf(copies.funds), today: dateJst(now), at: isoJst(now), now, by: link?.account ?? "" };
+  return { stock: stockOf(copies.stock), book: bookOf(copies.funds), today: dateJst(now), at: isoJst(now), now, who: isShared() ? chosenName() : nameOf(link?.account ?? "") };
+}
+/** 記録に残す名前。決めていなければ、メールアドレス */
+export const nameOf = (account: string) => engine.setting("stock", NAME_KEY + account) || account;
+export const students = () => splitNames(engine.setting("stock", STUDENTS_KEY));
+/** 「買った人」に選べる名前 */
+export function buyers(): string[] {
+  const { copies, link } = engine.getSnapshot();
+  const named = (copies.stock["設定"]?.rows ?? []).flatMap((r) => (r.id.startsWith(NAME_KEY) && r.cells["値"] ? [String(r.cells["値"])] : []));
+  return [...new Set([nameOf(link?.account ?? ""), ...named, ...stockOf(copies.stock).reagents.map((r) => r.buyer)])].filter(Boolean);
 }
 /** 操作を記録する。undo は、取り消すときの変更をその場で作る。まだ送っていなければ、操作ごとやめる */
 export async function commit(label: string, parts: Part[], done = "記録しました", undo?: () => Part[]): Promise<string> {

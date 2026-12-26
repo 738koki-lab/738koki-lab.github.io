@@ -1,7 +1,8 @@
 /** 2つの台帳のシートと列（仕様5章）。列の名前を変えたり、消したりはしない。 */
 export type LedgerKind = "funds" | "stock";
 export const LEDGER_KINDS = ["stock", "funds"] as const; // 2つにまたがる操作は、この順に書く（6.5）
-export const LEDGER_VERSION = 1;
+/** 試薬と消耗品の版2で、だれが記録したかの列を足した（D-28） */
+export const LEDGER_VERSION: Record<LedgerKind, number> = { funds: 1, stock: 2 };
 export const SETTINGS = "設定";
 export const CAMPAIGNS = "キャンペーン";
 
@@ -34,6 +35,15 @@ export const COMMON: Column[] = [
   ...cols("datetime", "削除日時"),
 ];
 const record = (name: string, ...columns: Column[][]): Sheet => ({ name, columns: [...columns.flat(), ...COMMON] });
+/** 版を上げたときに足した列。前からある台帳では右端に足すので、新しく作る台帳でも最後に置く */
+export const ADDED: Record<LedgerKind, Record<string, Column[]>> = {
+  funds: {},
+  stock: {
+    試薬: t("買った人 開封した人 使い切った人"),
+    消耗品の出入り: t("記録した人"),
+    再発注の依頼: [...t("発注した人"), ...cols("datetime", "発注日時")],
+  },
+};
 const settings: Sheet = { name: SETTINGS, columns: [...t("キー! 値"), ...cols("datetime", "更新日時"), ...t("更新者")] };
 
 export const SCHEMA: Record<LedgerKind, Sheet[]> = {
@@ -154,6 +164,8 @@ export const SCHEMA: Record<LedgerKind, Sheet[]> = {
   ],
 };
 
+for (const s of SCHEMA.stock) s.columns.push(...(ADDED.stock[s.name] ?? []));
+
 export const sheetOf = (kind: LedgerKind, name: string): Sheet => {
   const found = SCHEMA[kind].find((s) => s.name === name);
   if (!found) throw new Error(`シートがない: ${name}`);
@@ -164,7 +176,7 @@ export const NUMBER_COLUMNS = { reagent: { sheet: "試薬", column: "管理番�
 
 export const INITIAL_SETTINGS: Record<LedgerKind, [string, string][]> = {
   funds: [
-    ["台帳の版", String(LEDGER_VERSION)],
+    ["台帳の版", String(LEDGER_VERSION.funds)],
     ["立替_期限日数", "14"],
     ["立替_事前承認の額", "500000"],
     ["カード_使えない月", "2,3"],
@@ -177,7 +189,7 @@ export const INITIAL_SETTINGS: Record<LedgerKind, [string, string][]> = {
     ["収集_件数", ""],
     ["収集_結果", ""],
   ],
-  stock: [["台帳の版", String(LEDGER_VERSION)]],
+  stock: [["台帳の版", String(LEDGER_VERSION.stock)]],
 };
 export const INITIAL_VENDORS: Record<string, string>[] = [
   { 名前: "和研薬", 注文のしかた: "メール", 請求書も要る: "いいえ" },

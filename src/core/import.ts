@@ -37,6 +37,7 @@ export const IMPORT_SHEETS = {
       col("KUCRSに登録済み", YESNO, "はい", "入庫の登録が済んでいれば「はい」。空は「いいえ」と同じ"),
       col("有害性", "text", "生殖毒性", `次から選び、2つ以上は「、」でつなぐ：${HAZARDS.join("、")}`),
       col("SDSのアドレス", "text", "https://example.com/sds.pdf", "https:// から始まるアドレス"),
+      col("買った人", "text", "", "2人で共有するとき、だれの予算で買ったか。空なら、取り込む人になります"),
       col("メモ", "text", "", ""),
     ],
     ["脱イオンホルムアミド", "メーカーA", "AB-1234", "500 mL", "本"],
@@ -196,7 +197,7 @@ export function importParts(plan: ImportPlan, c: Context): { parts: Part[]; reag
       for (let i = 0; i < Number(count ?? 0); i++) {
         const own = ulid(c.now);
         reagents.push(own);
-        stock.push(addRow("試薬", own, { 品目ID: id, 業者: r["業者"] ?? null, 納品日: r["納品日"] ?? null, 開封日: opened, "KUCRS 入庫の登録日": r["KUCRS"] === "要る" && r["KUCRSに登録済み"] === "はい" ? c.today : null }, { kind: "reagent", year: fiscalYear(c.today) }));
+        stock.push(addRow("試薬", own, { 品目ID: id, 業者: r["業者"] ?? null, 納品日: r["納品日"] ?? null, 開封日: opened, "KUCRS 入庫の登録日": r["KUCRS"] === "要る" && r["KUCRSに登録済み"] === "はい" ? c.today : null, 買った人: r["買った人"] ?? c.who }, { kind: "reagent", year: fiscalYear(c.today) }));
       }
     };
     put(r["未開封の数"], null);
@@ -210,7 +211,7 @@ export function importParts(plan: ImportPlan, c: Context): { parts: Part[]; reag
     const before = counted.get(id) ?? (fresh ? 0 : c.stock.moves.filter((m) => m.item === id).reduce((a, m) => a + m.delta, 0));
     counted.set(id, count);
     if (fresh) supplies.push(id);
-    if (count !== before) stock.push(...(old ? moveStock(c, old, count - before, "数え直した") : [addRow("消耗品の出入り", ulid(c.now), { 品目ID: id, 増減: count - before, 日時: c.at, 理由: "数え直した" })]));
+    if (count !== before) stock.push(...(old ? moveStock(c, old, count - before, "数え直した") : [addRow("消耗品の出入り", ulid(c.now), { 品目ID: id, 増減: count - before, 日時: c.at, 理由: "数え直した", 記録した人: c.who })]));
   }
   for (const { cells: r } of plan.rows.備品) {
     const { 研究費: fund, 状態: state, ...rest } = r;

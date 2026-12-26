@@ -3,6 +3,7 @@ import { takeOpened } from "../core/google/oauth";
 import { useWide } from "./device";
 import { dialogOpen, DialogHost, Toast } from "./dialog";
 import { Icon, Logo, type IconName } from "./icons";
+import { isShared } from "./lock";
 import { nav, useView, type Page, type View } from "./nav";
 import { openNumber } from "./open-number";
 import { Entry } from "./Entry";
@@ -18,6 +19,8 @@ import { Reagents } from "./Reagents";
 import { Receive } from "./Receive";
 import { Reorder } from "./Reorder";
 import { AssetEdit, Assets } from "./Assets";
+import { SharedApp } from "./Shared";
+import { useNotices } from "./Notices";
 import { Supplies } from "./Supplies";
 import { Wish, WishEdit } from "./Wish";
 import { SpendPage } from "./Spend";
@@ -78,14 +81,35 @@ function parentOf({ page, tab }: View, wide: boolean): Page {
   }
 }
 
+/** 共用の端末では、記録だけの画面にする */
 export function App() {
+  return isShared() ? <SharedRoot /> : <FullApp />;
+}
+function SharedRoot() {
+  const { page } = useView();
+  useOpened();
+  const ready = useUpdateReady();
+  useEffect(() => void (ready && page === "home" && applyUpdate()), [ready, page]);
+  return (
+    <>
+      {page === "scan" ? <Scan /> : <SharedApp />}
+      <Toast />
+      <DialogHost />
+    </>
+  );
+}
+/** QR コードから開いたとき */
+function useOpened() {
+  useEffect(() => {
+    const opened = takeOpened();
+    if (opened) void openNumber(opened);
+  }, []);
+}
+function FullApp() {
   const view = useView();
   const { page, id } = view;
   const wide = useWide();
-  useEffect(() => {
-    const opened = takeOpened(); // QR コードから開いたとき
-    if (opened) void openNumber(opened);
-  }, []);
+  useOpened();
   // PC では、一覧の上に詳しい内容を重ねるので、位置を動かさない
   const place = wide && ["spend", "reagents", "supplies", "assets", "wish"].includes(page) ? page : `${page}/${id ?? ""}`;
   useEffect(() => void window.scrollTo(0, 0), [place]);
@@ -126,10 +150,12 @@ export function App() {
 
 function Side({ current }: { current: Page }) {
   const wanted = useStock().requests.filter((r) => r.state === "依頼中").length;
+  const notices = useNotices().length;
   const item = (p: Page, name: string, icon: IconName) => (
     <button key={p} className={s.item} aria-current={current === p ? "page" : undefined} onClick={() => void nav.push({ page: p })}>
       <Icon name={icon} size={18} />
       {name}
+      {p === "home" && notices > 0 && <b className={s.badge}>{notices}</b>}
       {p === "reorder" && wanted > 0 && <b className={s.badge}>{wanted}</b>}
     </button>
   );

@@ -160,7 +160,7 @@ test("消耗品は、取り出すと減り、下限を下回ると依頼が1件�
   const take = page.getByRole("button", { name: "1つ取り出した" });
   await take.click();
   await expect.poll(asks).toBe(1);
-  await expect(page.getByText(/5箱の再発注を依頼しました。/).first()).toBeVisible();
+  await expect(page.getByText(/5箱の再発注を依頼しています。/).first()).toBeVisible();
   await take.click();
   await expect.poll(() => live(google, "stock", "消耗品の出入り").filter((r) => r["理由"] === "取り出した").length).toBe(6);
   expect(asks()).toBe(1);

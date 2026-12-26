@@ -15,6 +15,8 @@ interface FakeFile {
   appProperties: Record<string, string>;
   parents: string[];
   sheets: FakeSheet[];
+  owner?: string;
+  people?: { id: string; type: string; role: string; emailAddress: string }[];
 }
 interface Reply {
   status: number;
@@ -27,11 +29,33 @@ export class FakeGoogle {
   account = "me@example.com";
   tokens = new Set(["token-1"]);
   log: string[] = [];
+  mails: { to: string; text: string }[] = [];
   /** 次の応答を失敗させる。0 は通信の失敗 */
   failures: { match: RegExp; status: number; body?: string; afterWrite?: boolean }[] = [];
   /** 応答の直前に割り込む。別の端末の動きを差し込む */
   before: ((line: string) => void) | null = null;
   private clock = 1;
+  private prefix = "file";
+  /** 共有した側。ここにあるファイルは、共有されて、本人が選んだものだけが開ける */
+  private host: FakeGoogle | null = null;
+
+  /** 別の Google アカウント */
+  guest(account: string): FakeGoogle {
+    const g = new FakeGoogle();
+    Object.assign(g, { account, prefix: account.split("@")[0], host: this });
+    return g;
+  }
+  /** Google の選択画面で選ぶ。共有されていなければ出てこない */
+  pick(id: string): string[] {
+    const file = this.host?.files.get(id);
+    if (!file?.people?.some((p) => p.emailAddress === this.account)) return [];
+    this.files.set(id, file);
+    return [id];
+  }
+  private visible(id: string): FakeFile | undefined {
+    const file = this.files.get(id);
+    return file && ((file.owner ?? this.account) === this.account || file.people?.some((p) => p.emailAddress === this.account)) ? file : undefined;
+  }
 
   sheet(mark: string, title: string): FakeSheet {
     const file = [...this.files.values()].find((f) => f.appProperties["labLedger"] === mark && !f.trashed)!;
@@ -52,7 +76,7 @@ export class FakeGoogle {
     rows.push(rows[0]!.map((h) => values[String(h)] ?? null));
   }
   addFile(mark: string, name = mark): string {
-    const id = `file-${this.files.size + 1}`;
+    const id = `${this.prefix}-${this.files.size + 1}`;
     const spread = mark !== "folder" && mark !== "lock";
     this.files.set(id, {
       id,
@@ -62,6 +86,8 @@ export class FakeGoogle {
       trashed: false,
       appProperties: { labLedger: mark },
       parents: [],
+      owner: this.account,
+      people: [],
       sheets: spread ? [{ sheetId: 0, title: "シート1", rows: [], columnCount: 26 }] : [],
     });
     return id;
@@ -87,10 +113,24 @@ export class FakeGoogle {
   private drive(method: string, url: URL, body: string): Reply {
     if (url.pathname === "/drive/v3/about") return ok({ user: { emailAddress: this.account } });
     const id = /\/files\/([^/]+)$/.exec(url.pathname)?.[1];
+    const access = /\/files\/([^/]+)\/permissions(?:\/([^/]+))?$/.exec(url.pathname);
+    if (access) {
+      const file = this.visible(access[1]!);
+      if (!file) return error(404);
+      if (method === "DELETE") file.people = file.people!.filter((p) => p.id !== access[2]);
+      else {
+        const given = JSON.parse(body) as { type: string; role: string; emailAddress: string };
+        this.mails.push({ to: given.emailAddress, text: url.searchParams.get("emailMessage") ?? "" });
+        file.people!.push({ id: `p${file.people!.length + 1}`, ...given });
+      }
+      return { status: method === "DELETE" ? 204 : 200, body: method === "DELETE" ? "" : JSON.stringify({ id: "p" }) };
+    }
     if (id) {
-      const file = this.files.get(id);
+      const file = this.visible(id);
       if (file && method === "PATCH") Object.assign(file.appProperties, (JSON.parse(body) as { appProperties: object }).appProperties);
-      return file ? ok({ trashed: file.trashed }) : error(404);
+      return file
+        ? ok({ trashed: file.trashed, ownedByMe: file.owner === this.account, owners: [{ emailAddress: file.owner }], permissions: [{ id: "o", type: "user", role: "owner", emailAddress: file.owner }, ...file.people!] })
+        : error(404);
     }
     if (method === "POST") {
       const given = JSON.parse(body) as { name: string; mimeType: string; appProperties: Record<string, string>; parents?: string[] };
@@ -102,16 +142,16 @@ export class FakeGoogle {
     }
     const mark = /^appProperties has \{ key='labLedger' and value='(\w+)' \} and trashed=false$/.exec(url.searchParams.get("q") ?? "")?.[1];
     if (!mark) return error(400);
-    const files = [...this.files.values()].filter((f) => !f.trashed && f.appProperties["labLedger"] === mark).sort((a, b) => (url.searchParams.get("orderBy") === "createdTime" ? a.modified - b.modified : b.modified - a.modified));
-    return ok({ files: files.map((f) => ({ id: f.id, name: f.name, modifiedTime: new Date(f.modified).toISOString(), appProperties: f.appProperties })) });
+    const files = [...this.files.values()].filter((f) => this.visible(f.id) && !f.trashed && f.appProperties["labLedger"] === mark).sort((a, b) => (url.searchParams.get("orderBy") === "createdTime" ? a.modified - b.modified : b.modified - a.modified));
+    return ok({ files: files.map((f) => ({ id: f.id, name: f.name, modifiedTime: new Date(f.modified).toISOString(), appProperties: f.appProperties, ownedByMe: f.owner === this.account })) });
   }
 
   private sheets(method: string, url: URL, body: string): Reply {
     const [, id, rest] = /^\/v4\/spreadsheets\/([^/:]+)(.*)$/.exec(url.pathname) ?? [];
-    const file = this.files.get(id ?? "");
+    const file = this.visible(id ?? "");
     if (!file) return error(404);
     if (method === "GET" && !rest)
-      return ok({ sheets: file.sheets.map((s) => ({ properties: { title: s.title, ...(s.sheetId ? { sheetId: s.sheetId } : {}) } })) });
+      return ok({ sheets: file.sheets.map((s) => ({ properties: { title: s.title, ...(s.sheetId ? { sheetId: s.sheetId } : {}), gridProperties: { columnCount: s.columnCount } } })) });
     if (method === "GET" && rest === "/values:batchGet") {
       const valueRanges = [];
       for (const range of url.searchParams.getAll("ranges")) {
@@ -172,6 +212,8 @@ function apply(sheets: FakeSheet[], request: Req): void {
   } else if (kind === "updateSheetProperties") {
     const p = r["properties"] as Req;
     Object.assign(of(p["sheetId"]), { title: p["title"], columnCount: p["gridProperties"].columnCount });
+  } else if (kind === "appendDimension") {
+    of(r["sheetId"]).columnCount += r["length"];
   } else if (kind === "updateCells") {
     const start = r["range"] ?? { sheetId: r["start"].sheetId, startRowIndex: r["start"].rowIndex, startColumnIndex: r["start"].columnIndex };
     (r["rows"] as Req[]).forEach((row, i) => write(of(start.sheetId), start.startRowIndex + i, start.startColumnIndex, row["values"]));

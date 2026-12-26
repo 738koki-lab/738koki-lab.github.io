@@ -18,11 +18,12 @@ export async function mockGoogle(context: BrowserContext, api = new FakeGoogle()
     const none = p.get("prompt") === "none";
     if (none && google.silent === "hang") return;
     const state = encodeURIComponent(p.get("state") ?? "");
+    const picked = p.get("trigger_onepick") ? `&picked_file_ids=${api.pick(p.get("file_ids") ?? "").join(",")}` : "";
     const answer = google.deny
       ? `error=access_denied&state=${state}`
       : none && google.silent === "error"
         ? `error=interaction_required&state=${state}`
-        : `state=${state}&access_token=${[...api.tokens][0]}&token_type=Bearer&expires_in=3599&scope=${encodeURIComponent(SCOPE)}`;
+        : `state=${state}&access_token=${[...api.tokens][0]}&token_type=Bearer&expires_in=3599&scope=${encodeURIComponent(SCOPE)}${picked}`;
     return route.fulfill({
       contentType: "text/html",
       body: `<link rel="icon" href="data:,"><script>location.replace("http://localhost:4173/#${answer}")</script>`,

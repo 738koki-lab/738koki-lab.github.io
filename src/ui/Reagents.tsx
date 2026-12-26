@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { editRow, isOrdered, monthDay } from "../core/book";
-import { kucrsMissing, orderCount, ordersOf, openRequest, reagentState, requestRow, unopenedOf, type Item, type Reagent, type Request, type Stock } from "../core/stock";
+import { kucrsMissing, lastCount, orderCount, ordersOf, openOrder, openRequest, reagentState, requestRow, unopenedOf, type Item, type Reagent, type Request, type Stock } from "../core/stock";
 import type { Part } from "../core/sync/model";
 import { fiscalYear, isoJst } from "../core/time";
 import { ConnectPanel } from "./ConnectPanel";
@@ -10,7 +10,7 @@ import { Icon } from "./icons";
 import { Hazards } from "./ItemForm";
 import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
-import { cancel, Chips, Choice, comma, commit, context, FundName, itemSub, matches, missingItem, Modal, SearchBox, slash, Stepper, TextField, todayJst, useBook, useStock } from "./parts";
+import { cancel, Chips, Choice, comma, commit, context, FundName, itemSub, matches, missingItem, Modal, nameOf, SearchBox, slash, Stepper, TextField, todayJst, useBook, useStock } from "./parts";
 import { useEngine } from "./services";
 import { DateRow } from "./Spend";
 import l from "./ledger.module.css";
@@ -66,7 +66,7 @@ export function Reagents() {
   const count = (t: string) => stock.reagents.filter((r) => inTab(r, t, stock)).length;
   const list = stock.reagents.filter((r) => {
     const item = stock.items.get(r.item);
-    return (query.trim() || inTab(r, tab, stock)) && matches(query, r.number, item?.name, item?.model, item?.maker);
+    return (query.trim() || inTab(r, tab, stock)) && matches(query, r.number, item?.name, item?.model, item?.maker, r.buyer);
   });
   const empty = !stock.reagents.length;
   return (
@@ -189,11 +189,19 @@ const Gone = () => (
 );
 
 /** 試薬の1つの行を直す操作を作る */
-const edit = (id: string, set: Record<string, string | null>): Part[] => {
+export const edit = (id: string, set: Record<string, string | null>): Part[] => {
   const r = context().stock.reagents.find((x) => x.id === id);
   const change = r && editRow("試薬", r.row, set);
   return change ? [{ ledger: "stock", changes: [change] }] : [];
 };
+
+/** 依頼か発注が、もうあることを伝える文 */
+export const orderText = (item: Item, requested: Request | undefined, ordered: Request | undefined) =>
+  requested
+    ? `${shortDay(requested.at.slice(0, 10))}に、${nameOf(requested.by)}が${requested.count}${item.unit}の再発注を依頼しています。`
+    : ordered
+      ? `${shortDay(ordered.orderedOn)}に、${nameOf(ordered.orderedBy) || "だれか"}が${ordered.count}${item.unit}を発注しました。届くのを待っています。`
+      : "";
 
 function Detail({ r }: { r: Reagent }) {
   const wide = useWide();
@@ -208,15 +216,17 @@ function Detail({ r }: { r: Reagent }) {
   const missing = kucrsMissing(r, stock);
   const same = unopenedOf(stock, r.item);
   const requested = item && openRequest(stock, item.id);
+  const ordered = item && openOrder(context(), item.id);
   const name = `${item?.name ?? "試薬"}（${r.number || "番号待ち"}）`;
-  const set = (label: string, column: string, value: string | null, undo = false) => {
+  const set = (label: string, column: string, value: string | null, undo = false, person?: string) => {
     const before = (r.row.cells[column] ?? null) as string | null;
-    const parts = edit(r.id, { [column]: value });
-    return parts.length ? commit(`${name}の${label}`, parts, `${label}を記録しました`, undo ? () => edit(r.id, { [column]: before }) : undefined) : Promise.resolve("");
+    const who = person ? { [person]: context().who } : {};
+    const parts = edit(r.id, { [column]: value, ...who });
+    return parts.length ? commit(`${name}の${label}`, parts, `${label}を記録しました`, undo ? () => edit(r.id, { [column]: before, ...(person ? { [person]: null } : {}) }) : undefined) : Promise.resolve("");
   };
   const finish = async (scrapped: boolean) => {
     if (scrapped && !(await confirm({ title: "廃棄を記録しますか", body: `${name}を、在庫から外します。`, action: "廃棄した" }))) return;
-    const op = await commit(`${name}の${scrapped ? "廃棄" : "使い切り"}`, edit(r.id, { 使い切り日: todayJst(), 終わり方: scrapped ? "廃棄" : "使い切り" }));
+    const op = await commit(`${name}の${scrapped ? "廃棄" : "使い切り"}`, edit(r.id, { 使い切り日: todayJst(), 終わり方: scrapped ? "廃棄" : "使い切り", 使い切った人: context().who }));
     setFinished({ op, scrapped });
   };
   const trash = async () => {
@@ -227,10 +237,11 @@ function Detail({ r }: { r: Reagent }) {
   const steps: [string, string | null, string?][] = [
     ["注文", r.ordered, wide && spend ? `${spend.count}${item?.unit ?? ""}` : undefined],
     ["納品", r.delivered, wide && spend?.inspected ? "検収済み" : undefined],
-    ["開封", r.opened],
-    [r.scrapped ? "廃棄" : "使い切り", r.finished],
+    ["開封", r.opened, nameOf(r.openedBy)],
+    [r.scrapped ? "廃棄" : "使い切り", r.finished, nameOf(r.finishedBy)],
   ];
   const facts: [string, ReactNode][] = [
+    ["買った人", nameOf(r.buyer)],
     ["業者", r.vendor || item?.vendor],
     ["金額", spend && `${comma(spend.amount)}円${spend.count > 1 ? `（${spend.count}${item?.unit ?? ""}）` : ""}`],
     ["研究費", spend && <FundName fund={book.funds.find((f) => f.id === spend.fund)} />],
@@ -240,7 +251,7 @@ function Detail({ r }: { r: Reagent }) {
   ];
   const main =
     state === "未開封" ? (
-      <button className={`${s.solid} ${wide ? "" : s.big}`} onClick={() => void set("開封", "開封日", todayJst(), true)}>
+      <button className={`${s.solid} ${wide ? "" : s.big}`} onClick={() => void set("開封", "開封日", todayJst(), true, "開封した人")}>
         開封を記録する
       </button>
     ) : state === "開封中" ? (
@@ -298,7 +309,7 @@ function Detail({ r }: { r: Reagent }) {
           </div>
         ))}
         {main}
-        {requested && <p className={s.sub}>{shortDay(requested.at.slice(0, 10))}に、{requested.count}{item.unit}の再発注を依頼しています。</p>}
+        {item && (requested || ordered) && <p className={s.sub}>{orderText(item, requested, ordered)}</p>}
         <dl className={l.facts}>
           {facts.map(([k, v]) =>
             v ? (
@@ -345,7 +356,7 @@ function Detail({ r }: { r: Reagent }) {
                 action="入れる"
                 value={(r.row.cells[column!] ?? null) as string | null}
                 onSave={async (v) => {
-                  const parts = edit(r.id, column === "使い切り日" ? { 使い切り日: v, 終わり方: v ? (r.scrapped ? "廃棄" : "使い切り") : null } : { [column!]: v });
+                  const parts = edit(r.id, column === "使い切り日" ? { 使い切り日: v, 終わり方: v ? (r.scrapped ? "廃棄" : "使い切り") : null, 使い切った人: v ? r.finishedBy || context().who : null } : column === "開封日" ? { 開封日: v, 開封した人: v ? r.openedBy || context().who : null } : { [column!]: v });
                   if (parts.length) await commit(`${name}の${label}の日付`, parts);
                 }}
               />
@@ -376,9 +387,10 @@ function Detail({ r }: { r: Reagent }) {
           cause={finished.scrapped ? "手で" : "使い切り"}
           number={r.number}
           requested={requested}
+          ordered={ordered}
           onUndo={() => {
             setFinished(null);
-            void cancel(finished.op, `${name}の使い切り`, () => edit(r.id, { 使い切り日: null, 終わり方: null }));
+            void cancel(finished.op, `${name}の使い切り`, () => edit(r.id, { 使い切り日: null, 終わり方: null, 使い切った人: null }));
           }}
           onClose={() => setFinished(null)}
         />
@@ -387,7 +399,7 @@ function Detail({ r }: { r: Reagent }) {
     </>
   );
 }
-const Danger = ({ item }: { item: Item }) => (
+export const Danger = ({ item }: { item: Item }) => (
   <div className={l.danger}>
     <span>有害性あり（{item.hazards.join("、")}）</span>
     {item.sds && (
@@ -419,10 +431,11 @@ export const Orders = ({ list, unit, now }: { list: ReturnType<typeof ordersOf>;
 };
 
 /** 再発注の数を決めて、依頼を出す */
-export function AskRequest({ item, title, lead, cause, number, requested, onUndo, onClose }: { item: Item; title: string; lead: string; cause: Request["cause"]; number: string; requested?: Request | undefined; onUndo?: () => void; onClose: () => void }) {
+export function AskRequest({ item, title, lead, cause, number, requested, ordered, onUndo, onClose }: { item: Item; title: string; lead: string; cause: Request["cause"]; number: string; requested?: Request | undefined; ordered?: Request | undefined; onUndo?: () => void; onClose: () => void }) {
   const book = useBook();
-  const last = ordersOf(book, item)[0];
-  const [n, setN] = useState(() => orderCount(item, last?.count ?? null));
+  const stock = useStock();
+  const last = lastCount(book, stock, item);
+  const [n, setN] = useState(() => orderCount(item, last));
   const [note, setNote] = useState("");
   const send = async () => {
     const c = context();
@@ -441,18 +454,16 @@ export function AskRequest({ item, title, lead, cause, number, requested, onUndo
           )}
         </div>
         {requested ? (
-          <p>
-            {requested.count}
-            {item.unit}の再発注を、もう依頼しています。
-          </p>
+          <p>{orderText(item, requested, undefined)}</p>
         ) : (
           <>
+            {ordered && <p>{orderText(item, undefined, ordered)}</p>}
             <div className={l.ask}>
               <span>
                 <strong>再発注する数</strong>
                 {last && (
                   <span className={l.under}>
-                    前回は{last.count}
+                    前回は{last}
                     {item.unit}
                   </span>
                 )}
@@ -468,7 +479,7 @@ export function AskRequest({ item, title, lead, cause, number, requested, onUndo
         <button className={s.quiet} onClick={onClose}>
           {requested ? "閉じる" : "今回は依頼しない"}
         </button>
-        {!requested && <p className={s.sub}>居室の PC を開くと、前回の注文と一緒に出ます。</p>}
+        {!requested && <p className={s.sub}>台帳を共有している人のホームに出ます。</p>}
       </div>
     </Modal>
   );

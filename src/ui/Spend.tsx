@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { cardDue, editRow, inState, isOrdered, METHODS, missingPapers, monthDay, STATES, statusOf, yen, type Book, type Spend, type State } from "../core/book";
 import { detailTable, summaryTable, toCsv, toXlsx } from "../core/export";
 import { dateJst, fiscalYear, isoJst } from "../core/time";
-import { assetAsk, assetRows, unitPrice } from "../core/stock";
+import { assetAsk, assetRows, dropOrder, unitPrice } from "../core/stock";
 import { AssetModal } from "./AssetAsk";
 import { ConnectPanel } from "./ConnectPanel";
 import { useWide } from "./device";
@@ -10,7 +10,7 @@ import { confirm } from "./dialog";
 import { Icon } from "./icons";
 import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
-import { Choice, comma, FundName, Modal, Money, save, saveFile, slash, StatusTags, todayJst, useBook, useStock, type Option } from "./parts";
+import { Choice, comma, commit, context, FundName, Modal, Money, type Option, save, saveFile, slash, StatusTags, todayJst, useBook, useStock } from "./parts";
 import { useEngine } from "./services";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
@@ -308,7 +308,8 @@ function Detail({ spend: x, book }: { spend: Spend; book: Book }) {
   };
   const trash = async () => {
     if (!(await confirm({ title: "ごみ箱に入れますか", body: `「${x.name}」${yen(x.amount)}\n「設定」のごみ箱から戻せます。`, action: "ごみ箱に入れる" }))) return;
-    await save(`${x.name}をごみ箱に入れる`, [editRow("購入・支出", x.row, { 削除日時: isoJst(Date.now()) })], "ごみ箱に入れました");
+    const dropped = dropOrder(context(), x.id);
+    await commit(`${x.name}をごみ箱に入れる`, [...(dropped.length ? [{ ledger: "stock" as const, changes: dropped }] : []), { ledger: "funds", changes: [editRow("購入・支出", x.row, { 削除日時: isoJst(Date.now()) })!] }], "ごみ箱に入れました");
     void nav.back();
   };
   const facts: [string, ReactNode][] = [
@@ -376,7 +377,7 @@ function Detail({ spend: x, book }: { spend: Spend; book: Book }) {
 }
 export function DateRow({ label, action, value, onSave }: { label: string; action: string; value: string | null; onSave: (v: string | null) => Promise<void> }) {
   const [draft, setDraft] = useState<string | null>(null);
-  const commit = async (v: string | null) => {
+  const keep = async (v: string | null) => {
     await onSave(v);
     setDraft(null);
   };
@@ -405,11 +406,11 @@ export function DateRow({ label, action, value, onSave }: { label: string; actio
         <input type="date" className={s.input} value={draft} onChange={(e) => setDraft(e.target.value)} />
       </label>
       <span className={s.actions}>
-        <button className={s.solid} disabled={!draft} onClick={() => void commit(draft)}>
+        <button className={s.solid} disabled={!draft} onClick={() => void keep(draft)}>
           {value ? "保存する" : action}
         </button>
         {value && (
-          <button className={s.quiet} onClick={() => void commit(null)}>
+          <button className={s.quiet} onClick={() => void keep(null)}>
             日付を消す
           </button>
         )}

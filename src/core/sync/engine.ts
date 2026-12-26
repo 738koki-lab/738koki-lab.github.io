@@ -8,7 +8,7 @@
 import { writeCell, type CellData } from "../cells";
 import { ApiError, type ApiErrorCode, type Request } from "../google/http";
 import { Drive, type FoundFile } from "../google/drive";
-import { appendRow, setupRequests, Sheets, updateRow, type SheetInfo, type SheetRequest } from "../google/sheets";
+import { appendRow, setupRequests, Sheets, updateRow, upgradeRequests, type SheetInfo, type SheetRequest } from "../google/sheets";
 import { nextNumber } from "../numbers";
 import { config } from "../../config";
 import { CAMPAIGNS, LEDGER_KINDS, LEDGER_VERSION, NUMBER_COLUMNS, SCHEMA, SETTINGS, type LedgerKind } from "../schema";
@@ -27,6 +27,8 @@ export type Phase =
   | "missing"
   /** 前と違うアカウントでつないだ */
   | "account"
+  /** 共有された試薬の台帳を使い始めるところ */
+  | "join"
   | "ready";
 export interface Snapshot {
   phase: Phase;
@@ -43,6 +45,8 @@ export interface Snapshot {
   candidates: Partial<Record<LedgerKind, FoundFile[]>>;
   /** つなごうとしているアカウント */
   account: string;
+  /** 共有された台帳。open なら、もうこのアプリから開ける */
+  invite: { file: string; open: boolean } | null;
 }
 export interface EngineEnv {
   request: Request;
@@ -54,6 +58,9 @@ export interface EngineEnv {
   exclusive<T>(work: () => Promise<T>): Promise<T>;
   /** 台帳に触れる前に、マスターパスワードを確かめる */
   master?(account: string): Promise<void>;
+  /** 共有のリンクから開いたときの、台帳の ID */
+  joining?(): string | null;
+  joined?(): void;
   /** ほかの画面に、保存した内容が変わったことを知らせる */
   announce(): void;
 }
@@ -76,6 +83,7 @@ export class Engine {
     readOnly: false,
     candidates: {},
     account: "",
+    invite: null,
   };
   private base: Record<LedgerKind, StoredCopy> = { funds: { copy: {}, syncedAt: 0 }, stock: { copy: {}, syncedAt: 0 } };
   private infos: Partial<Record<LedgerKind, SheetInfo[]>> = {};
@@ -108,7 +116,7 @@ export class Engine {
       copies,
       syncedAt: times.every(Boolean) ? Math.min(...times) : null,
       problems: LEDGER_KINDS.flatMap((k) => Object.values(this.base[k].copy).flatMap((s) => s.problems)),
-      readOnly: LEDGER_KINDS.some((k) => Number(settingOf(this.base[k].copy, "台帳の版") ?? 0) > LEDGER_VERSION),
+      readOnly: LEDGER_KINDS.some((k) => Number(settingOf(this.base[k].copy, "台帳の版") ?? 0) > LEDGER_VERSION[k]),
     });
   }
 
@@ -197,6 +205,9 @@ export class Engine {
       this.set({ account });
       if (link && link.account !== account) return this.set({ phase: "account" });
       await this.withRetry(async () => this.env.master?.(account));
+      const invited = this.env.joining?.() ?? null;
+      if (invited && invited !== link?.files.stock) return this.set({ phase: "join", invite: { file: invited, open: await this.canOpen(invited) } });
+      if (invited) this.env.joined?.();
       if (!link) return this.locate(account);
       for (const kind of LEDGER_KINDS) {
         if (await this.withRetry(() => this.drive.isTrashed(link.files[kind]))) throw new ApiError("missing");
@@ -204,12 +215,46 @@ export class Engine {
       await this.prepare(link);
     });
   }
+  private async canOpen(id: string): Promise<boolean> {
+    try {
+      return !(await this.withRetry(() => this.drive.isTrashed(id)));
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "missing") return false;
+      throw e;
+    }
+  }
+  /** 共有された試薬の台帳を使い始める。研究費と備品の台帳は、自分のものを使うか、作る。 */
+  join(): Promise<void> {
+    return this.work(async () => {
+      const stock = this.snap.invite!.file;
+      const link = (await this.env.store.get("link")) ?? null;
+      if (link) await this.prepare({ ...link, files: { ...link.files, stock } });
+      else {
+        const funds = await this.withRetry(() => this.drive.find("funds"));
+        if (funds.length > 1) this.set({ phase: "choose", candidates: { funds, stock: [{ id: stock, name: "", modifiedTime: "" }] } });
+        else await this.use({ funds: funds[0]?.id, stock }, this.snap.account);
+      }
+      this.env.joined?.();
+      const now = this.snap.link;
+      if (now) await this.withRetry(() => this.drive.rememberStock(now.files.funds, stock));
+      this.set({ invite: null });
+    });
+  }
+  /** 共有された台帳を使わずに、いまの台帳で続ける。 */
+  async decline(): Promise<void> {
+    this.env.joined?.();
+    this.set({ invite: null, phase: this.snap.link ? "ready" : "unlinked" });
+    await this.connect();
+  }
   /** 目印の付いた台帳を探す。1つずつなら使い、なければ作る。 */
   private async locate(account: string): Promise<void> {
     const found: Record<LedgerKind, FoundFile[]> = {
       funds: await this.withRetry(() => this.drive.find("funds")),
       stock: await this.withRetry(() => this.drive.find("stock")),
     };
+    // 前に共有された台帳を使い始めていれば、それを使う
+    const shared = found.funds.length === 1 ? found.funds[0]!.appProperties?.stock : undefined;
+    if (shared && (await this.canOpen(shared))) return this.use({ funds: found.funds[0]!.id, stock: shared }, account);
     if (LEDGER_KINDS.some((k) => found[k].length > 1)) return this.set({ phase: "choose", candidates: found });
     await this.use({ funds: found.funds[0]?.id, stock: found.stock[0]?.id }, account);
   }
@@ -329,6 +374,11 @@ export class Engine {
       // シートの名前が変えられたか消されたときは 400 になる。次は一覧から確かめ直す
       delete this.infos[kind];
       throw e instanceof ApiError && e.code === "refused" ? new ApiError("retry") : e;
+    }
+    const upgrade = upgradeRequests(kind, info, grids, this.env.now(), link.account);
+    if (upgrade.length) {
+      await this.sheets.update(link.files[kind], upgrade);
+      grids = await this.sheets.read(link.files[kind], titles);
     }
     return Object.fromEntries(titles.map((n) => [n, parseSheet(kind, n, grids[n]!)]));
   }
