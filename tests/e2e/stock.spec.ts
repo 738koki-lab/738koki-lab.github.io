@@ -289,7 +289,9 @@ test("大学の残高を入れると、差が出る", async ({ page, google }) =
   await expect.poll(() => live(google, "funds", "大学の残高").at(-1)).toMatchObject({ 残高: 100_000 });
 });
 
-test("単位と保管場所を選んでキットを登録し、使った prep で残りが減る", async ({ page, google }, info) => {
+test("単位と保管場所を選んでキットを登録し、使った prep で残りが減る", async ({ page, google, browserName }, info) => {
+  // WebKit の撮影は、CSP に触れるスタイルを足す
+  const shoot = async (name: string) => void (browserName !== "webkit" && (await page.screenshot({ path: info.outputPath(name), fullPage: true })));
   test.setTimeout(60_000);
   await start(page, google);
   await menu(page, "設定");
@@ -315,15 +317,19 @@ test("単位と保管場所を選んでキットを登録し、使った prep �
   await page.getByLabel(/^下限（prep）/).fill("100");
   await page.getByRole("radio", { name: "要らない" }).check();
   await page.getByRole("button", { name: "1つ増やす" }).click();
-  await page.screenshot({ path: info.outputPath("new.png"), fullPage: true });
+  await shoot("new.png");
   await page.getByRole("button", { name: "登録してラベルへ" }).click();
   await expect(page.getByRole("img").first()).toBeVisible();
   const kit = live(google, "stock", "品目").find((r) => r["品名"] === "DNA 抽出キット")!;
   expect(kit).toMatchObject({ 種類: "試薬", 単位: "箱", 中身の数: 96, 中身の単位: "prep", 下限: 100 });
   await scan(page, "R26-0050");
   await expect(page.getByText("冷蔵庫1").first()).toBeVisible();
+  // iPhone は、開いた直後に Google と行き来してつなぎ直す。終わってから入れる
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText("同期しています")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "つながっていません" })).toHaveCount(0);
   await page.getByLabel("使った数（prep）").fill("8");
-  await page.screenshot({ path: info.outputPath("kit.png"), fullPage: true });
+  await shoot("kit.png");
   await page.getByRole("button", { name: "使った数を記録する" }).click();
   await expect(page.getByText("8 prep 使いました。残り 88 prep。")).toBeVisible();
   const piece = () => live(google, "stock", "試薬").find((r) => r["管理番号"] === "R26-0050")!;
@@ -350,7 +356,7 @@ test("単位と保管場所を選んでキットを登録し、使った prep �
   await expect(page.getByRole("button", { name: /DNA 抽出キット/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /エタノール/ })).toHaveCount(0);
   await expect(page.getByText("残り 96 prep")).toBeVisible();
-  await page.screenshot({ path: info.outputPath("list.png"), fullPage: true });
+  await shoot("list.png");
   // 使っている場所は消せない。名前を変えると、すべてに反映する
   await menu(page, "設定");
   await page.getByRole("button", { name: "冷蔵庫1を消す" }).click();
