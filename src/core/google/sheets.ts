@@ -1,6 +1,6 @@
 /** Sheets API v4。読むのは values:batchGet、書くのは spreadsheets.batchUpdate だけ。 */
 import { numberFormat, writeCell, type CellData } from "../cells";
-import { INITIAL_SETTINGS, INITIAL_VENDORS, SCHEMA, SETTINGS, type LedgerKind } from "../schema";
+import { ADDED, INITIAL_SETTINGS, INITIAL_VENDORS, LEDGER_VERSION, SCHEMA, SETTINGS, type LedgerKind } from "../schema";
 import { isoJst } from "../time";
 import { ulid } from "../ulid";
 import type { Request } from "./http";
@@ -9,6 +9,7 @@ const BASE = "https://sheets.googleapis.com/v4/spreadsheets";
 export interface SheetInfo {
   title: string;
   sheetId: number;
+  columnCount: number;
 }
 export type SheetRequest = Record<string, unknown>;
 export type Grid = unknown[][];
@@ -17,10 +18,10 @@ export class Sheets {
   constructor(private readonly request: Request) {}
 
   async info(id: string): Promise<SheetInfo[]> {
-    const res = await this.request<{ sheets?: { properties: { title: string; sheetId?: number } }[] }>(
+    const res = await this.request<{ sheets?: { properties: { title: string; sheetId?: number; gridProperties?: { columnCount?: number } } }[] }>(
       `${BASE}/${encodeURIComponent(id)}?fields=sheets.properties`,
     );
-    return (res.sheets ?? []).map(({ properties: p }) => ({ title: p.title, sheetId: p.sheetId ?? 0 }));
+    return (res.sheets ?? []).map(({ properties: p }) => ({ title: p.title, sheetId: p.sheetId ?? 0, columnCount: p.gridProperties?.columnCount ?? 0 }));
   }
 
   async read(id: string, titles: string[]): Promise<Record<string, Grid>> {
@@ -49,13 +50,13 @@ export function updateRow(sheetId: number, row: number, cells: Map<number, CellD
   const columns = [...cells.keys()].sort((a, b) => a - b);
   const groups: number[][] = [];
   for (const c of columns) {
-    const last = groups.at(-1);
-    if (last && last.at(-1) === c - 1) last.push(c);
+    const last = groups[groups.length - 1];
+    if (last && last[last.length - 1] === c - 1) last.push(c);
     else groups.push([c]);
   }
   return groups.map((g) => ({
     updateCells: {
-      range: { sheetId, startRowIndex: row, endRowIndex: row + 1, startColumnIndex: g[0], endColumnIndex: g.at(-1)! + 1 },
+      range: { sheetId, startRowIndex: row, endRowIndex: row + 1, startColumnIndex: g[0], endColumnIndex: g[g.length - 1]! + 1 },
       rows: [{ values: g.map((c) => cells.get(c)!) }],
       fields: "userEnteredValue",
     },
@@ -114,4 +115,44 @@ export function setupRequests(kind: LedgerKind, have: SheetInfo[], now: number, 
     );
   }
   return requests;
+}
+
+/** 前の版の台帳に、足りない列を右端へ足す。足りていれば空。新しい版の台帳には触れない。2台が同時に行っても、同じ位置に同じ見出しを書くだけになる */
+export function upgradeRequests(kind: LedgerKind, have: SheetInfo[], grids: Record<string, Grid>, now: number, account: string): SheetRequest[] {
+  const rows = grids[SETTINGS] ?? [];
+  const head = (rows[0] ?? []).map((v) => String(v).trim());
+  const [key, value, when, who] = ["キー", "値", "更新日時", "更新者"].map((n) => head.indexOf(n)) as [number, number, number, number];
+  const at = rows.findIndex((r, i) => i > 0 && r[key] === "台帳の版");
+  const version = Number(rows[at]?.[value] ?? NaN);
+  if (at < 0 || !(version < LEDGER_VERSION[kind])) return [];
+  const requests: SheetRequest[] = [];
+  for (const [title, columns] of Object.entries(ADDED[kind])) {
+    const info = have.find((h) => h.title === title);
+    const header = (grids[title]?.[0] ?? []).map((v) => String(v).trim());
+    const missing = columns.filter((c) => !header.includes(c.name));
+    if (!info || !header.length || !missing.length) continue;
+    const { sheetId } = info;
+    const short = header.length + missing.length - info.columnCount;
+    if (short > 0) requests.push({ appendDimension: { sheetId, dimension: "COLUMNS", length: short } });
+    missing.forEach((c, i) => {
+      const column = header.length + i;
+      requests.push({
+        repeatCell: {
+          range: { sheetId, startRowIndex: 1, startColumnIndex: column, endColumnIndex: column + 1 },
+          cell: { userEnteredFormat: { numberFormat: numberFormat(c.type) } },
+          fields: "userEnteredFormat.numberFormat",
+        },
+      });
+    });
+    requests.push({
+      updateCells: {
+        start: { sheetId, rowIndex: 0, columnIndex: header.length },
+        rows: [{ values: missing.map((c) => ({ ...writeCell(c.name), userEnteredFormat: { textFormat: { bold: true } } })) }],
+        fields: "userEnteredValue,userEnteredFormat.textFormat.bold",
+      },
+    });
+  }
+  const settings = have.find((h) => h.title === SETTINGS)!;
+  const cells = new Map([[value, writeCell(String(LEDGER_VERSION[kind]))], ...(when < 0 ? [] : [[when, writeCell(isoJst(now))] as const]), ...(who < 0 ? [] : [[who, writeCell(account)] as const])]);
+  return [...requests, ...updateRow(settings.sheetId, at, cells)];
 }

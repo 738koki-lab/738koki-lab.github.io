@@ -18,6 +18,7 @@ import { Reagents } from "./Reagents";
 import { Receive } from "./Receive";
 import { Reorder } from "./Reorder";
 import { AssetEdit, Assets } from "./Assets";
+import { useNotices } from "./Notices";
 import { Supplies } from "./Supplies";
 import { Wish, WishEdit } from "./Wish";
 import { SpendPage } from "./Spend";
@@ -126,10 +127,12 @@ export function App() {
 
 function Side({ current }: { current: Page }) {
   const wanted = useStock().requests.filter((r) => r.state === "依頼中").length;
+  const notices = useNotices().length;
   const item = (p: Page, name: string, icon: IconName) => (
     <button key={p} className={s.item} aria-current={current === p ? "page" : undefined} onClick={() => void nav.push({ page: p })}>
       <Icon name={icon} size={18} />
       {name}
+      {p === "home" && notices > 0 && <b className={s.badge}>{notices}</b>}
       {p === "reorder" && wanted > 0 && <b className={s.badge}>{wanted}</b>}
     </button>
   );

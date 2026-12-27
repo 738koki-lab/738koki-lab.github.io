@@ -6,7 +6,7 @@ import { advise, suggestFund } from "../../src/core/advise";
 import { balance, readBook, todosOf, type Book } from "../../src/core/book";
 import { templateTables, toXlsx } from "../../src/core/export";
 import { IMPORT_SHEETS, importParts, readImport } from "../../src/core/import";
-import { assetAsk, assetClass, assetNumber, autoRequest, moveStock, orderMail, mailto, onHand, ordersOf, readStock, receive, requestReason, splitAmount, stockTodos, unitPrice, type Context } from "../../src/core/stock";
+import { assetAsk, assetClass, assetNumber, autoRequest, moveStock, orderMail, mailto, noticesOf, onHand, ordersOf, readStock, receive, requestReason, seenAfter, splitAmount, stockTodos, unitPrice, type Context } from "../../src/core/stock";
 import { overlay, type Cells, type Copy, type Part, type Row } from "../../src/core/sync/model";
 import { readXlsx } from "../../src/core/xlsx-read";
 
@@ -88,7 +88,7 @@ test("備品にするかを尋ねる条件", () => {
 });
 
 const tip = { ID: "tip", 種類: "消耗品", 品名: "チップ", 単位: "箱", KUCRS: "要らない", 棚番号: "C-0001", 下限: 3, いつもの数: 5 };
-const context = (stock: Copy, funds: Copy = {}): Context => ({ stock: readStock(stock), book: readBook(funds), today, at: `${today}T18:42:00+09:00`, now: Date.parse(`${today}T18:42:00+09:00`), by: "me@example.com" });
+const context = (stock: Copy, funds: Copy = {}): Context => ({ stock: readStock(stock), book: readBook(funds), today, at: `${today}T18:42:00+09:00`, now: Date.parse(`${today}T18:42:00+09:00`), who: "me@example.com" });
 const apply = (copy: Copy, parts: Part[], ledger: "stock" | "funds") => overlay(copy, ledger, [{ id: `o${++n}`, createdAt: 0, label: "", parts }]);
 
 test("取り出すと在庫が減り、下限を下回ったときに1件だけ依頼が出る", () => {
@@ -235,3 +235,17 @@ test("Excel が保存した形（圧縮、共有の文字、ふりがな）を�
   await expect(readXlsx(new Uint8Array([0xd0, 0xcf, 0x11]))).rejects.toThrow("古い形");
 });
 test("世界の数字が、計算例と同じ", () => expect(balance(world(), world().funds[0]!, 2026).left).toBe(1_505_820));
+
+test("お知らせは、ほかの人の依頼とすべての発注。遅れて届いたものも、確かめるまで出す", () => {
+  const request = (id: string, more: Record<string, unknown>) => ({ ID: id, 品目ID: "tip", 数: 1, 依頼日時: `${today}T09:00:00+09:00`, 依頼者: "学生A", 状態: "依頼中", ...more });
+  const book = (...rows: Record<string, unknown>[]) => context({ 品目: sheet([row(tip)]), 再発注の依頼: sheet(rows.map((r) => row(r as Cells))) });
+  const mine = request("a", { 依頼者: "me@example.com" });
+  const c = book(mine, request("b", {}), request("old", { 依頼日時: "2026-01-01T09:00:00+09:00" }));
+  const first = noticesOf(c, "");
+  expect(first.map((x) => x.id)).toEqual(["依頼:b"]);
+  const seen = seenAfter(c, "依頼:old", first);
+  expect(seen).toBe("依頼:b"); // 古い控えは落とす
+  // 確かめたあとに、それより前の日時の依頼が、オフラインだった端末から届く
+  const later = book(mine, request("b", { 状態: "発注済み", 発注した人: "me@example.com", 発注日時: `${today}T10:00:00+09:00`, 発注日: today }), request("late", { 依頼日時: `${today}T08:00:00+09:00` }));
+  expect(noticesOf(later, seen).map((x) => x.id)).toEqual(["発注:b", "依頼:late"]);
+});

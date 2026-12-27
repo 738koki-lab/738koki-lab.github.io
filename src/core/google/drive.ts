@@ -10,6 +10,21 @@ export interface FoundFile {
   id: string;
   name: string;
   modifiedTime: string;
+  /** ほかの人から共有されたものなら false */
+  ownedByMe?: boolean;
+  /** 研究費と備品の台帳だけ。共有された試薬の台帳を使っているときの、その ID */
+  appProperties?: { stock?: string };
+}
+export interface Person {
+  id: string;
+  emailAddress?: string;
+  role: string;
+}
+export interface Sharing {
+  mine: boolean;
+  owner: string;
+  /** 持ち主を除く、開ける人 */
+  people: Person[];
 }
 
 export class Drive {
@@ -24,7 +39,7 @@ export class Drive {
 
   async find(mark: Mark): Promise<FoundFile[]> {
     const q = `appProperties has { key='labLedger' and value='${mark}' } and trashed=false`;
-    const params = new URLSearchParams({ q, fields: "files(id,name,modifiedTime)", orderBy: "modifiedTime desc", pageSize: "50" });
+    const params = new URLSearchParams({ q, fields: "files(id,name,modifiedTime,ownedByMe,appProperties)", orderBy: "modifiedTime desc", pageSize: "50" });
     return (await this.request<{ files?: FoundFile[] }>(`${FILES}?${params}`)).files ?? [];
   }
 
@@ -53,6 +68,25 @@ export class Drive {
   }
   async updateMaster(file: string, props: MasterProps): Promise<void> {
     await this.request(`${FILES}/${encodeURIComponent(file)}?fields=id`, { method: "PATCH", body: { appProperties: props } });
+  }
+
+  /** 使っている試薬の台帳を、自分の研究費と備品の台帳に控える。ほかの端末も同じものを使えるように */
+  async rememberStock(funds: string, stock: string): Promise<void> {
+    await this.request(`${FILES}/${encodeURIComponent(funds)}?fields=id`, { method: "PATCH", body: { appProperties: { stock } } });
+  }
+  async sharing(id: string): Promise<Sharing> {
+    const f = await this.request<{ ownedByMe?: boolean; owners?: { emailAddress?: string }[]; permissions?: (Person & { type?: string })[] }>(
+      `${FILES}/${encodeURIComponent(id)}?fields=ownedByMe,owners(emailAddress),permissions(id,type,role,emailAddress)`,
+    );
+    return { mine: f.ownedByMe !== false, owner: f.owners?.[0]?.emailAddress ?? "", people: (f.permissions ?? []).filter((p) => p.role !== "owner") };
+  }
+  /** このファイルだけを、編集できる人として共有する。Google から相手にメールが届く */
+  async share(id: string, emailAddress: string, message: string): Promise<void> {
+    const params = new URLSearchParams({ sendNotificationEmail: "true", emailMessage: message, fields: "id" });
+    await this.request(`${FILES}/${encodeURIComponent(id)}/permissions?${params}`, { method: "POST", body: { type: "user", role: "writer", emailAddress } });
+  }
+  async unshare(id: string, person: string): Promise<void> {
+    await this.request(`${FILES}/${encodeURIComponent(id)}/permissions/${encodeURIComponent(person)}`, { method: "DELETE" });
   }
 
   async isTrashed(id: string): Promise<boolean> {

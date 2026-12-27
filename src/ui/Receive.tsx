@@ -2,7 +2,7 @@ import { useState } from "react";
 import { isOrdered, type Spend } from "../core/book";
 import { parseYen } from "../core/money";
 import { nextNumber } from "../core/numbers";
-import { receive, splitAmount, unitPrice, type Arrival, type Manage } from "../core/stock";
+import { openOrder, receive, splitAmount, unitPrice, type Arrival, type Manage } from "../core/stock";
 import { fiscalYear } from "../core/time";
 import { AssetQuestion, assetKind, type AssetAnswer } from "./AssetAsk";
 import { useWide } from "./device";
@@ -12,6 +12,7 @@ import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
 import { Check, Choice, comma, commit, context, FundName, NEEDS_LINE, slash, Stepper, TextField, todayJst, useBook, useCanNumber, useGuard, useStock } from "./parts";
 import { engine } from "./services";
+import { recordMove } from "./Supplies";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
 
@@ -191,6 +192,13 @@ export function Receive() {
       </li>
     );
   };
+  // 研究費の記録なしで、自分が発注した品
+  const { who, today } = context();
+  const { link } = engine.getSnapshot();
+  const plain = stock.requests.flatMap((r) => {
+    const item = stock.items.get(r.item);
+    return item && [who, link?.account].includes(r.orderedBy) && !book.spends.some((x) => x.id === r.spend) && openOrder({ stock: { ...stock, requests: [r] }, book, today }, r.item) ? [{ r, item }] : [];
+  });
   const blocked = numbered && !canNumber;
   const buttons = (
     <>
@@ -216,7 +224,28 @@ export function Receive() {
   return (
     <>
       <PageHead title="届いた品を登録する" back />
-      {!waiting.length ? (
+      {plain.length > 0 && (
+        <section>
+          <h2 className={l.heading}>発注した品</h2>
+          <ul className={l.moves}>
+            {plain.map(({ r, item }) => (
+              <li key={r.id}>
+                <span>
+                  {item.name}　{r.count}
+                  {item.unit}
+                  <span className={l.under}>{slash(r.orderedOn!)} に発注</span>
+                </span>
+                <strong>
+                  <button className={s.line} aria-label={`${item.name}が届いた`} onClick={() => (item.kind === "試薬" ? void nav.push({ page: "own", id: r.id }) : void recordMove(item, r.count, "届いた", `${r.count}${item.unit}を在庫に足しました。`, r.spend))}>
+                    届いた
+                  </button>
+                </strong>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!waiting.length && plain.length ? null : !waiting.length ? (
         <section className={s.card}>
           <p>届くのを待っている品はありません。注文を記録すると、ここに出ます。</p>
           <div className={s.actions}>

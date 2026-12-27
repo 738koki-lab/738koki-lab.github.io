@@ -8,6 +8,7 @@ import { Icon } from "./icons";
 import { problemText } from "./messages";
 import { nav } from "./nav";
 import { PageHead } from "./PageHead";
+import { Notices } from "./Notices";
 import { HomeRequests } from "./Reorder";
 import { FundName, matches, missingItem, Money, slash, todayJst, useBook, useStock } from "./parts";
 import { useEngine } from "./services";
@@ -42,13 +43,22 @@ export function Home() {
   const total = funds.reduce((a, x) => a + x.b.left, 0);
   const todos = todosOf(book, today, problems.map(problemText), stockTodos(stock));
   const mine = stock.requests.filter((r) => r.state !== "見送り" && r.cause !== "下限" && r.at.slice(0, 10) === today);
+  const received = (
+    <button className={l.goRow} onClick={() => void nav.push({ page: "receive" })}>
+      届いた品を登録する
+      <Icon name="next" />
+    </button>
+  );
   if (!funds.length)
     return (
       <>
         <PageHead title={title}>{menu}</PageHead>
+        <Notices />
+        {stock.items.size > 0 && (wide ? <HomeRequests /> : <Wanted />)}
+        {stock.items.size > 0 && received}
         <section className={s.card}>
           <h2>まだ研究費がありません</h2>
-          <p>はじめに研究費を追加します。名前と期間、年度ごとの計画額を入れると、使える額が出ます。</p>
+          <p>{stock.items.size > 0 ? "試薬と消耗品だけを使うなら、このままでかまいません。" : "はじめに研究費を追加します。"}名前と期間、年度ごとの計画額を入れると、使える額が出ます。</p>
           <button className={s.solid} onClick={() => void nav.push({ page: "fund-edit" })}>
             研究費を追加する
           </button>
@@ -66,6 +76,8 @@ export function Home() {
           </div>
           {menu}
         </header>
+        <Notices />
+        <Wanted />
         <ul className={l.phoneFunds}>
           {funds.map(({ f, b }) => (
             <li key={f.id}>
@@ -93,10 +105,7 @@ export function Home() {
             </ul>
           </section>
         )}
-        <button className={l.goRow} onClick={() => void nav.push({ page: "receive" })}>
-          届いた品を登録する
-          <Icon name="next" />
-        </button>
+        {received}
         <button className={`${s.line} ${s.big}`} onClick={() => void nav.push({ page: "entry" })}>
           支出を記録
         </button>
@@ -119,6 +128,7 @@ export function Home() {
         <Results query={query} />
       ) : (
         <>
+          <Notices />
           <HomeRequests />
           <div className={l.home}>
           <section>
@@ -204,6 +214,17 @@ export function Home() {
   );
 }
 
+/** iPhone のホームに出す、再発注の依頼の数 */
+function Wanted() {
+  const n = useStock().requests.filter((r) => r.state === "依頼中").length;
+  if (!n) return null;
+  return (
+    <button className={l.goRow} onClick={() => void nav.push({ page: "reorder" })}>
+      再発注の依頼 {n}件
+      <Icon name="next" />
+    </button>
+  );
+}
 export function Bar({ color, alloc, used, ordered, thin }: { color: number; alloc: number; used: number; ordered: number; thin?: boolean }) {
   const whole = Math.max(alloc, used + ordered, 1);
   const width = (n: number) => ({ width: `${(Math.max(0, n) / whole) * 100}%` });
@@ -260,7 +281,7 @@ function Results({ query }: { query: string }) {
   const funds = book.funds.filter((f) => has(f.name, f.row.cells["課題番号"]));
   const spends = book.spends.filter((x) => has(x.name, x.vendor, x.row.cells["型番"], x.row.cells["メーカー"], x.row.cells["メモ"]));
   const vendors = book.vendors.filter((v) => has(v.cells["名前"], v.cells["担当者"]));
-  const reagents = stock.reagents.filter((r) => has(r.number, name(r.item), stock.items.get(r.item)?.model));
+  const reagents = stock.reagents.filter((r) => has(r.number, name(r.item), stock.items.get(r.item)?.model, r.buyer));
   const supplies = [...stock.items.values()].filter((i) => i.kind === "消耗品" && has(i.shelf, i.name, i.model));
   const assets = book.assets.filter((r) => has(r.cells["資産番号"], r.cells["名称／規格"], r.cells["場所"]));
   const wishes = book.wishes.filter((r) => r.cells["状態"] === "候補" && has(r.cells["品名"], r.cells["型番"], r.cells["メーカー"]));

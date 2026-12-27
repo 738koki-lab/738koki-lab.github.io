@@ -3,7 +3,7 @@ import vectors from "../../docs/test-vectors.json";
 import { BAD, readCell, writeCell } from "../../src/core/cells";
 import { parseYen } from "../../src/core/money";
 import { nextNumber, parseScanned, parseTyped } from "../../src/core/numbers";
-import { COMMON, SCHEMA } from "../../src/core/schema";
+import { ADDED, COMMON, SCHEMA } from "../../src/core/schema";
 import { shouldReconnect, type ReconnectConditions } from "../../src/core/google/reconnect";
 import { clockJst, dateFromSerial, dateJst, fiscalYear, isoJst, parseDate } from "../../src/core/time";
 import { ulid } from "../../src/core/ulid";
@@ -59,7 +59,8 @@ test("どのシートも見出しが重ならず、記録には共通の6列が�
   for (const sheet of [...SCHEMA.funds, ...SCHEMA.stock]) {
     const names = sheet.columns.map((c) => c.name);
     expect(new Set(names).size).toBe(names.length);
-    if (sheet.name !== "設定") expect(names.slice(-6)).toEqual(COMMON.map((c) => c.name));
+    const added = (ADDED.stock[sheet.name] ?? []).length;
+    if (sheet.name !== "設定") expect(names.slice(-6 - added, added ? -added : undefined)).toEqual(COMMON.map((c) => c.name));
   }
 });
 

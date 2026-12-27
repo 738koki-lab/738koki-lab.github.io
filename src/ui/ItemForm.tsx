@@ -8,7 +8,7 @@ import { ulid } from "../core/ulid";
 import { confirm, say } from "./dialog";
 import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
-import { Check, Choice, commit, context, Field, itemSub, matches, NEEDS_LINE, SearchBox, Stepper, TextField, todayJst, useBook, useCanNumber, useGuard, useStock } from "./parts";
+import { buyers, Check, Choice, commit, context, Field, itemSub, matches, NEEDS_LINE, SearchBox, Stepper, TextField, todayJst, useBook, useCanNumber, useGuard, useStock } from "./parts";
 import { engine } from "./services";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
@@ -131,7 +131,7 @@ function ItemEditor({ item, kind }: { item: Item | undefined; kind: ItemKind }) 
     const c = context();
     const own = item?.id ?? ulid(c.now);
     const change = item ? editRow("品目", item.row, itemCells(kind, f)) : addRow("品目", own, itemCells(kind, f), kind === "消耗品" ? { kind: "shelf", year: 0 } : undefined);
-    const start = item || !count(now) ? [] : [addRow("消耗品の出入り", ulid(c.now), { 品目ID: own, 増減: count(now), 日時: c.at, 理由: "数え直した" })];
+    const start = item || !count(now) ? [] : [addRow("消耗品の出入り", ulid(c.now), { 品目ID: own, 増減: count(now), 日時: c.at, 理由: "数え直した", 記録した人: c.who })];
     nav.setGuard(null);
     if (change) await commit(`${f.品名.trim()}を${item ? "直す" : "追加する"}`, [{ ledger: "stock", changes: [change, ...start] }], item ? "記録しました" : "追加しました");
     else say("変わったところはありません");
@@ -185,14 +185,17 @@ export function OwnReagent() {
   const stock = useStock();
   const canNumber = useCanNumber();
   const items = [...stock.items.values()].filter((i) => i.kind === "試薬").sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  const view = useView();
+  const order = stock.requests.find((r) => r.id === view.id); // 発注した品が届いたとき
   const [mode, setMode] = useState<"old" | "new">(items.length ? "old" : "new");
+  const [buyer, setBuyer] = useState(() => context().who);
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState("");
+  const [picked, setPicked] = useState(order?.item ?? "");
   const [f, setForm] = useState(() => itemState("試薬"));
-  const [n, setN] = useState(1);
+  const [n, setN] = useState(order?.count ?? 1);
   const [opened, setOpened] = useState("");
-  const [delivered, setDelivered] = useState("");
-  const [registered, setRegistered] = useState(true);
+  const [delivered, setDelivered] = useState(order ? todayJst() : "");
+  const [registered, setRegistered] = useState(!order);
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
   useGuard(!!(picked || f.品名));
@@ -207,7 +210,7 @@ export function OwnReagent() {
     const c = context();
     const own = mode === "old" ? picked : ulid(c.now);
     const ids = Array.from({ length: n }, () => ulid(c.now));
-    const cells = { 品目ID: own, 業者: mode === "old" ? (item?.vendor ?? "") : f.業者.trim(), 納品日: delivered || null, 開封日: opened || null, "KUCRS 入庫の登録日": kucrs && registered ? c.today : null };
+    const cells = { 品目ID: own, 業者: mode === "old" ? (item?.vendor ?? "") : f.業者.trim(), 納品日: delivered || null, 開封日: opened || null, "KUCRS 入庫の登録日": kucrs && registered ? c.today : null, 買った人: buyer.trim(), ...(order ? { 注文日: order.orderedOn, 支出ID: order.spend } : {}) };
     const op = await commit(`${mode === "old" ? item!.name : f.品名.trim()}を登録する`, [
       { ledger: "stock", changes: [...(mode === "new" ? [addRow("品目", own, itemCells("試薬", f))] : []), ...ids.map((id) => addRow("試薬", id, cells, { kind: "reagent", year: fiscalYear(delivered || todayJst()) }))] },
     ]);
@@ -218,7 +221,7 @@ export function OwnReagent() {
   };
   return (
     <>
-      <PageHead title="手元の試薬を登録" back />
+      <PageHead title={order ? "届いた試薬を登録" : "手元の試薬を登録"} back />
       <form
         className={l.form}
         noValidate
@@ -262,6 +265,7 @@ export function OwnReagent() {
         <div className={l.fields}>
           <TextField label="開封日（開封していれば）" type="date" value={opened} onChange={setOpened} />
           <TextField label="納品日（分かれば）" type="date" value={delivered} onChange={setDelivered} />
+          <TextField label="買った人" value={buyer} onChange={setBuyer} list={buyers()} />
         </div>
         {kucrs && <Check label="KUCRS に入庫を登録してある" checked={registered} onChange={setRegistered} />}
         <p className={s.sub}>1{(mode === "old" ? item?.unit : f.単位) || "つ"}ごとに、管理番号とラベルを作ります。</p>

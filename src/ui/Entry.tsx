@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { addRow, balance, BASIC_ITEMS, cardBlocked, editRow, GOODS, itemsOf, METHODS, payNotes, PRIOR, type Book, type Method, type Spend } from "../core/book";
 import { parseYen } from "../core/money";
-import { assetRows } from "../core/stock";
+import { assetRows, noteOrder } from "../core/stock";
 import type { Cells, Row } from "../core/sync/model";
 import { fiscalYear } from "../core/time";
 import { ulid } from "../core/ulid";
 import { AssetQuestion, assetKind, type AssetAnswer } from "./AssetAsk";
 import { useWide } from "./device";
+import { say } from "./dialog";
 import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
-import { Choice, comma, FundName, Modal, Money, save, slash, TextField, todayJst, useBook, useGuard, useStock } from "./parts";
+import { Choice, comma, commit, context, FundName, Modal, Money, slash, TextField, todayJst, useBook, useGuard, useStock } from "./parts";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
 
@@ -141,11 +142,16 @@ function Editor({ spend, wish, wishFund }: { spend: Spend | undefined; wish: Row
       ...(wish ? { 候補ID: wish.id } : {}),
     };
     const id = spend?.id ?? ulid(Date.now());
-    await save(spend ? `${f.name.trim()}を直す` : `${f.name.trim()}を記録する`, [
+    const changes = [
       spend ? editRow("購入・支出", spend.row, cells) : addRow("購入・支出", id, cells),
       ...(kind ? assetRows({ now: Date.now() }, { id, name: f.name.trim(), price: f.price.trim() ? parseYen(f.price) : null, amount: amount!, count: Math.max(1, countOf(f)!), fund: f.fund!, delivered }, kind) : []),
       ...(wish ? [editRow("購入候補", wish, { 状態: "発注した", 支出ID: id })] : []),
-    ]);
+    ].filter((c) => c !== null);
+    // 試薬と消耗品の発注は、台帳を共有している人にも分かるように残す
+    const told = !spend && managed && !f.arrived ? [noteOrder(context(), f.stock, countOf(f)!, id)] : [];
+    const parts = [{ ledger: "stock" as const, changes: told }, { ledger: "funds" as const, changes }].filter((p) => p.changes.length);
+    if (parts.length) await commit(spend ? `${f.name.trim()}を直す` : `${f.name.trim()}を記録する`, parts);
+    else say("変わったところはありません");
     nav.setGuard(null);
     if (managed && f.arrived) void nav.replace({ page: "receive", ids: [id] });
     else void nav.back();

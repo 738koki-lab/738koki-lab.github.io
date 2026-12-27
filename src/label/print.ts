@@ -10,10 +10,11 @@ export const canShare = (file: File): boolean => !!navigator.canShare?.({ files:
  * 印刷用の画面を作り、印刷の画面を開く。urls は実寸の PNG。
  * 画像が読み込まれる前に開くと白紙になるので、先に待つ。
  */
-export async function printPage(urls: string[]): Promise<void> {
+export async function printPage(urls: string[], paper: "label" | "A5" = "label"): Promise<void> {
   document.getElementById("print")?.remove();
   const sheet = document.createElement("div");
   sheet.id = "print";
+  sheet.dataset["paper"] = paper;
   const images = urls.map((src) => {
     const img = document.createElement("img");
     img.src = src;

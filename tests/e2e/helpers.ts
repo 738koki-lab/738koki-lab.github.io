@@ -18,11 +18,12 @@ export async function mockGoogle(context: BrowserContext, api = new FakeGoogle()
     const none = p.get("prompt") === "none";
     if (none && google.silent === "hang") return;
     const state = encodeURIComponent(p.get("state") ?? "");
+    const picked = p.get("trigger_onepick") ? `&picked_file_ids=${api.pick(p.get("file_ids") ?? "").join(",")}` : "";
     const answer = google.deny
       ? `error=access_denied&state=${state}`
       : none && google.silent === "error"
         ? `error=interaction_required&state=${state}`
-        : `state=${state}&access_token=${[...api.tokens][0]}&token_type=Bearer&expires_in=3599&scope=${encodeURIComponent(SCOPE)}`;
+        : `state=${state}&access_token=${[...api.tokens][0]}&token_type=Bearer&expires_in=3599&scope=${encodeURIComponent(SCOPE)}${picked}`;
     return route.fulfill({
       contentType: "text/html",
       body: `<link rel="icon" href="data:,"><script>location.replace("http://localhost:4173/#${answer}")</script>`,
@@ -59,7 +60,7 @@ export const test = base.extend<{ problems: string[]; google: Google }>({
           if (m.type() === "error" || m.type() === "warning") problems.push(m.text());
         });
         page.on("request", (r) => {
-          if (!/^(http:\/\/localhost:4173|blob:|data:|https:\/\/(accounts\.google|(www|sheets)\.googleapis)\.com\/)/.test(r.url()))
+          if (!/^(http:\/\/localhost:4173|blob:|data:|https:\/\/(accounts\.google|script\.google|(www|sheets)\.googleapis)\.com\/)/.test(r.url()))
             problems.push(`外部への通信: ${r.url()}`);
         });
       };

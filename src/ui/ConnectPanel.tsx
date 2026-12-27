@@ -3,6 +3,7 @@ import { isConfigured } from "../config";
 import { LEDGER_KINDS, type LedgerKind } from "../core/schema";
 import { isoJst } from "../core/time";
 import { confirm } from "./dialog";
+import { JoinPanel } from "./Share";
 import { API_MESSAGES, AUTH_MESSAGES } from "./messages";
 import { connect, disconnect, engine, useConnection, useEngine } from "./services";
 import s from "./ui.module.css";
@@ -33,6 +34,7 @@ export function ConnectPanel() {
         <p>はじめての端末では、10秒ほどかかります。</p>
       </section>
     );
+  if (phase === "join") return <JoinPanel />;
   if (phase === "choose") return <Choose />;
   if (phase === "account")
     return (
@@ -61,7 +63,7 @@ export function ConnectPanel() {
     return (
       <section className={s.card}>
         <h2>台帳が見つかりません</h2>
-        <p>Google ドライブのごみ箱を確かめてください。戻したら「もう一度探す」を押します。</p>
+        <p>Google ドライブのごみ箱を確かめてください。戻したら「もう一度探す」を押します。ほかの人から共有された台帳なら、共有をやめられたのかもしれません。</p>
         {alert}
         <div className={s.actions}>
           <button className={s.solid} onClick={() => void (connected ? engine.searchAgain() : connect())}>
@@ -84,7 +86,7 @@ export function ConnectPanel() {
     <section className={s.card}>
       <h2>Google ドライブにつなぐ</h2>
       <p className={s.lead}>
-        あなたの Google ドライブに「ラボ台帳」のフォルダと、2つのスプレッドシートを作ります。アプリが触れるのは、アプリが作ったファイルだけです。
+        あなたの Google ドライブに「ラボ台帳」のフォルダと、2つのスプレッドシートを作ります。アプリが触れるのは、アプリが作ったファイルと、あなたが選んだ台帳だけです。
       </p>
       {alert}
       <button className={s.solid} onClick={() => void connect()}>
@@ -116,6 +118,7 @@ function Choose() {
               <input type="radio" name={k} checked={files[k] === f.id} onChange={() => setPicked({ ...picked, [k]: f.id })} />
               <span>
                 {f.name}
+                {f.ownedByMe === false && "（共有されたもの）"}
                 <br />
                 <span className={s.sub}>{isoJst(Date.parse(f.modifiedTime)).slice(0, 16).replace("T", " ").replaceAll("-", "/")} に更新</span>
               </span>

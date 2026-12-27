@@ -13,7 +13,9 @@ import { nav } from "./nav";
 import { canUsePasskey, passkeyName } from "./passkey";
 import { connect, disconnect, drive, engine, useConnection, useEngine } from "./services";
 import { saveFile, todayJst, useBook } from "./parts";
+import { ShareSection } from "./Share";
 import { XLSX } from "./Spend";
+import { StudentSection } from "./StudentSetup";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
 import { applyUpdate, checkUpdate, useUpdateReady } from "./update";
@@ -140,6 +142,8 @@ export function Settings() {
           </section>
         )}
         <LockSection />
+        {phase === "ready" && link && <ShareSection />}
+        {phase === "ready" && link && <StudentSection />}
         {phase === "ready" && (
           <section className={s.section}>
             <h2>記録</h2>

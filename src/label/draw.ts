@@ -106,7 +106,38 @@ export async function toPngUrl(image: ImageData): Promise<string> {
   canvas.width = image.width;
   canvas.height = image.height;
   canvas.getContext("2d")!.putImageData(image, 0, 0);
+  return URL.createObjectURL(await toBlob(canvas));
+}
+async function toBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
   if (!blob) throw new Error("画像を作れませんでした");
-  return URL.createObjectURL(blob);
+  return blob;
+}
+
+/** 学生用の「はじめの QR」。A5 の紙1枚 */
+export async function drawPoster(link: string): Promise<Blob> {
+  const lines = ["試薬と消耗品の記録", "はじめの QR", "1. スマートフォンのカメラで読み、開いた画面で名前を入れる", "2. 次からは、箱や棚のラベルの QR を読む", "3. 開封、使い切り、取り出し、再発注の依頼を記録する", "Google アカウントは要りません。", "この QR は、部屋の外に出さないでください。"] as const;
+  const text = lines.join("");
+  await Promise.all([document.fonts.load(`600 60px ${SANS}`, text), document.fonts.load(`400 36px ${SANS}`, text)]);
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [1240, 1751];
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#000";
+  const put = (s: string, font: string, y: number, align: CanvasTextAlign = "center") => {
+    ctx.font = font;
+    ctx.textAlign = align;
+    ctx.fillText(s, align === "center" ? canvas.width / 2 : 150, y);
+  };
+  put(lines[0], `600 68px ${SANS}`, 170);
+  put(lines[1], `600 46px ${SANS}`, 250);
+  const modules = encodeQR(link, "raw", { ecc: "medium", border: 1 }).slice(1, -1).map((r) => r.slice(1, -1));
+  const cell = Math.floor(860 / modules.length);
+  const [left, top] = [Math.floor((canvas.width - cell * modules.length) / 2), 320];
+  modules.forEach((row, y) => row.forEach((on, x) => on && ctx.fillRect(left + x * cell, top + y * cell, cell, cell)));
+  lines.slice(2, 5).forEach((line, i) => put(line, `400 34px ${SANS}`, 1290 + i * 66, "left"));
+  put(lines[5], `400 34px ${SANS}`, 1540);
+  put(lines[6], `600 34px ${SANS}`, 1606);
+  return toBlob(canvas);
 }
