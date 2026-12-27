@@ -8,6 +8,7 @@ import { ulid } from "../core/ulid";
 import { AssetQuestion, assetKind, type AssetAnswer } from "./AssetAsk";
 import { useWide } from "./device";
 import { say } from "./dialog";
+import { UnitField } from "./Fields";
 import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
 import { Choice, comma, commit, context, FundName, Modal, Money, slash, TextField, todayJst, useBook, useGuard, useStock } from "./parts";
@@ -90,7 +91,7 @@ function Editor({ spend, wish, wishFund }: { spend: Spend | undefined; wish: Row
   const shown = [...BASIC_ITEMS.filter((i) => every.has(i)), ...[...every].filter((i) => !BASIC_ITEMS.includes(i as never))].filter((i) => !wrongItem || allowed.includes(i) || i === f.item);
   const year = /^\d{4}$/.test(f.year) ? Number(f.year) : f.date ? fiscalYear(f.date) : fiscalYear(todayJst());
   const amount = f.amount.trim() ? parseYen(f.amount) : null;
-  // 試薬と消耗品は、届いた品の登録で番号と在庫を作るので、ここでは「発注中」のまま記録する
+  // 消耗品は、届いた品の登録で番号と在庫を作るので、ここでは「発注中」のまま記録する
   const managed = !spend?.delivered && f.goods && stock.items.has(f.stock);
   const delivered = f.goods && f.arrived && !managed ? f.delivered || f.date : null;
   const unit = f.price.trim() ? (parseYen(f.price) ?? 0) : Math.floor((amount ?? 0) / Math.max(1, countOf(f) ?? 1));
@@ -167,7 +168,7 @@ function Editor({ spend, wish, wishFund }: { spend: Spend | undefined; wish: Row
     <div className={l.fields}>
       {!wide && <TextField label="数" value={f.count} onChange={(count) => set({ count })} error={errors["count"]} money />}
       {!wide && <TextField label="単価（税込）" value={f.price} onChange={(price) => set({ price })} error={errors["price"]} money />}
-      <TextField label="単位" value={f.unit} onChange={(unit) => set({ unit })} list={["個", "箱", "本", "袋", "巻", "式"]} />
+      <UnitField label="単位" value={f.unit} onChange={(unit) => set({ unit })} />
       <TextField label="型番" value={f.model} onChange={(model) => set({ model })} />
       <TextField label="メーカー" value={f.maker} onChange={(maker) => set({ maker })} />
       <TextField label={`数える年度（空なら ${f.date ? fiscalYear(f.date) : ""}年度）`} value={f.year} onChange={(v) => set({ year: v.normalize("NFKC").trim() })} error={errors["year"]} money />

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { templateTables, toXlsx } from "../core/export";
-import { IMPORT_KINDS, importParts, readImport, type ImportPlan } from "../core/import";
+import { IMPORT_KINDS, IMPORT_TITLES, importParts, readImport, type ImportPlan } from "../core/import";
 import { readXlsx, XlsxError } from "../core/xlsx-read";
 import { say } from "./dialog";
 import { nav } from "./nav";
@@ -62,7 +62,7 @@ export function Import() {
             <div className={s.actions}>
               {done.reagents.length > 0 && (
                 <button className={s.solid} onClick={() => void nav.push({ page: "labels", ids: done.reagents })}>
-                  試薬のラベル {done.reagents.length}枚
+                  1本ずつのラベル {done.reagents.length}枚
                 </button>
               )}
               {done.supplies.length > 0 && (
@@ -78,7 +78,7 @@ export function Import() {
         )}
         <section className={s.stack}>
           <h2 className={l.formHeading}>1. ひな形に書く</h2>
-          <p>手元の試薬、消耗品、備品を、Excel のひな形に書きます。列の説明と例は「使い方」のシートにあります。</p>
+          <p>手元の消耗品（試薬を含む）と備品を、Excel のひな形に書きます。列の説明と例は「使い方」のシートにあります。</p>
           <button className={s.line} onClick={() => void saveFile("ラボ台帳_取り込みのひな形.xlsx", toXlsx(templateTables()), XLSX)}>
             ひな形をダウンロード
           </button>
@@ -128,7 +128,7 @@ export function Import() {
                 <ul className={l.moves}>
                   {IMPORT_KINDS.filter((k) => plan.rows[k].length).map((k) => (
                     <li key={k}>
-                      <span>{k}</span>
+                      <span>{IMPORT_TITLES[k]}</span>
                       <span>{k === "試薬" ? `管理番号とラベルを ${plan.rows[k].reduce((a, r) => a + Number(r.cells["未開封の数"] ?? 0) + Number(r.cells["開封中の数"] ?? 0), 0)}本分作ります` : k === "消耗品" ? "棚番号を付けます" : ""}</span>
                       <strong>{plan.rows[k].length}行</strong>
                     </li>

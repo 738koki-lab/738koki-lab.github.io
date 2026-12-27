@@ -1,192 +1,25 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { editRow, isOrdered, monthDay } from "../core/book";
-import { kucrsMissing, lastCount, orderCount, ordersOf, openOrder, openRequest, reagentState, requestRow, unopenedOf, type Item, type Reagent, type Request, type Stock } from "../core/stock";
-import type { Part } from "../core/sync/model";
+import { finishReagent, kucrsMissing, lastCount, onHand, orderCount, ordersOf, openOrder, openRequest, piecesOf, placeName, placeOf, reagentState, requestRow, setLeft, stockLeft, unopenedOf, withUnit, type Item, type Move, type Reagent, type Request, type Stock } from "../core/stock";
+import type { Change, Part } from "../core/sync/model";
 import { fiscalYear, isoJst } from "../core/time";
-import { ConnectPanel } from "./ConnectPanel";
 import { useWide } from "./device";
-import { confirm } from "./dialog";
+import { confirm, say } from "./dialog";
+import { PlaceField } from "./Fields";
 import { Icon } from "./icons";
-import { Hazards } from "./ItemForm";
-import { nav, useView } from "./nav";
-import { PageHead } from "./PageHead";
-import { cancel, Chips, Choice, comma, commit, context, FundName, itemSub, matches, missingItem, Modal, nameOf, SearchBox, slash, Stepper, TextField, todayJst, useBook, useStock } from "./parts";
-import { useEngine } from "./services";
+import { nav } from "./nav";
+import { cancel, comma, commit, commitStock, context, FundName, itemSub, missingItem, Modal, nameOf, slash, Stepper, TextField, todayJst, undoOf, useBook, useStock } from "./parts";
 import { DateRow } from "./Spend";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
 
 export const shortDay = (date: string | null) => (!date ? "" : fiscalYear(date) === fiscalYear(todayJst()) ? monthDay(date) : slash(date));
-const TABS = ["在庫", "未開封", "開封中", "KUCRS 未登録", "使い切り"] as const;
-const inTab = (r: Reagent, tab: string, stock: Stock) => (tab === "KUCRS 未登録" ? kucrsMissing(r, stock).length > 0 : tab === "在庫" ? !r.finished : reagentState(r) === tab);
-/** 詳しい画面から戻っても残す */
-const kept = { tab: "在庫", query: "" };
-const SHOW = 300;
-
-export function StockTabs({ page }: { page: "reagents" | "supplies" }) {
-  return (
-    <div className={l.tabsOnly}>
-    <Choice
-      label="在庫の種類"
-      look="segment"
-      options={[
-        { value: "reagents", label: "試薬" },
-        { value: "supplies", label: "消耗品" },
-      ]}
-      value={page}
-      onChange={(p) => void nav.replace({ page: p })}
-    />
-    </div>
-  );
-}
 export const stateClass = l.reagentState;
 export const StateMark = ({ r }: { r: Reagent }) => (
   <span className={l.reagentState} data-state={reagentState(r)}>
     <i aria-hidden="true" />
     {r.scrapped ? "廃棄" : reagentState(r)}
   </span>
-);
-
-export function Reagents() {
-  const { phase } = useEngine();
-  const stock = useStock();
-  const wide = useWide();
-  const view = useView();
-  const [tab, setTab] = useState(view.tab ?? kept.tab);
-  const [query, setQuery] = useState(view.tab ? "" : kept.query);
-  useEffect(() => void Object.assign(kept, { tab, query }), [tab, query]);
-  const selected = stock.reagents.find((r) => r.id === view.id);
-  if (phase !== "ready")
-    return (
-      <>
-        <PageHead title={wide ? "試薬" : "在庫"} />
-        <ConnectPanel />
-      </>
-    );
-  if (view.id && !wide) return selected ? <Detail key={selected.id} r={selected} /> : <Gone />;
-  const count = (t: string) => stock.reagents.filter((r) => inTab(r, t, stock)).length;
-  const list = stock.reagents.filter((r) => {
-    const item = stock.items.get(r.item);
-    return (query.trim() || inTab(r, tab, stock)) && matches(query, r.number, item?.name, item?.model, item?.maker, r.buyer);
-  });
-  const empty = !stock.reagents.length;
-  return (
-    <>
-      <PageHead title={wide ? "試薬" : "在庫"}>
-        {wide && (
-          <>
-            <button className={s.line} onClick={() => void nav.push({ page: "own" })}>
-              手元の試薬を登録
-            </button>
-            <button className={s.solid} onClick={() => void nav.push({ page: "receive" })}>
-              届いた品を登録する
-            </button>
-          </>
-        )}
-      </PageHead>
-      {!wide && <StockTabs page="reagents" />}
-      {empty ? (
-        <section className={s.card}>
-          <p>まだ試薬がありません。手元にある試薬を登録すると、管理番号とラベルを作ります。</p>
-          <div className={s.actions}>
-            <button className={s.solid} onClick={() => void nav.push({ page: "own" })}>
-              手元の試薬を登録
-            </button>
-            <button className={s.line} onClick={() => void nav.push({ page: "import" })}>
-              Excel からまとめて取り込む
-            </button>
-          </div>
-        </section>
-      ) : (
-        <>
-          <div className={l.tools}>
-            <SearchBox label="試薬を探す" placeholder="品名・型番・管理番号の一部でも探せます" value={query} onChange={setQuery} />
-            <Chips label="状態" tabs={TABS.map((t) => [t, count(t)])} value={query.trim() ? "" : tab} onChange={(t) => (setTab(t), setQuery(""))} />
-          </div>
-          <div className={l.split} data-open={!!selected}>
-            {wide ? (
-              <table className={`${l.table} ${l.stockTable}`}>
-                <thead>
-                  <tr>
-                    {["管理番号", "品名", "状態", "納品", "開封", "注意"].map((h) => (
-                      <th key={h} scope="col">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.slice(0, SHOW).map((r) => {
-                    const item = stock.items.get(r.item);
-                    return (
-                      <tr key={r.id} aria-selected={r.id === view.id}>
-                        <td className={l.mono}>{r.number || "番号待ち"}</td>
-                        <th scope="row">
-                          <button className={l.open} onClick={() => void (view.id ? nav.replace : nav.push)({ page: "reagents", id: r.id })}>
-                            {item?.name ?? missingItem}
-                          </button>
-                          <span className={l.under}>{item && itemSub(item)}</span>
-                        </th>
-                        <td>
-                          <StateMark r={r} />
-                        </td>
-                        <td>{shortDay(r.delivered)}</td>
-                        <td>{shortDay(r.opened)}</td>
-                        <td>
-                          <span className={l.tags}>
-                            {item && <Hazards item={item} />}
-                            {kucrsMissing(r, stock).length > 0 && <span className={l.quietTag}>KUCRS 未登録</span>}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            ) : (
-              <ul className={l.phoneSpends}>
-                {list.slice(0, SHOW).map((r) => {
-                  const item = stock.items.get(r.item);
-                  return (
-                    <li key={r.id}>
-                      <button onClick={() => void nav.push({ page: "reagents", id: r.id })}>
-                        <strong>{item?.name ?? missingItem}</strong>
-                        <StateMark r={r} />
-                        <span className={l.mono}>{r.number || "番号待ち"}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {wide && selected && (
-              <aside className={`${l.panel} ${l.sticky}`} aria-label="選んだ試薬">
-                <Detail key={selected.id} r={selected} />
-              </aside>
-            )}
-          </div>
-          {!list.length && <p className={l.none}>当てはまる試薬はありません。</p>}
-          {list.length > SHOW && <p className={l.none}>はじめの {SHOW}件だけを出しています。検索で絞り込んでください。</p>}
-        </>
-      )}
-      {!wide && !empty && (
-        <div className={s.stack}>
-          <button className={`${s.line} ${s.big}`} onClick={() => void nav.push({ page: "receive" })}>
-            届いた品を登録する
-          </button>
-          <button className={s.text} onClick={() => void nav.push({ page: "own" })}>
-            手元の試薬を登録
-          </button>
-        </div>
-      )}
-    </>
-  );
-}
-const Gone = () => (
-  <>
-    <PageHead title="試薬" back />
-    <p>この試薬は、ごみ箱に入っているか、台帳にありません。</p>
-  </>
 );
 
 /** 試薬の1つの行を直す操作を作る */
@@ -204,21 +37,25 @@ export const orderText = (item: Item, requested: Request | undefined, ordered: R
       ? `${shortDay(ordered.orderedOn)}に、${nameOf(ordered.orderedBy) || "だれか"}が${ordered.count}${item.unit}を発注しました。届くのを待っています。`
       : "";
 
-function Detail({ r }: { r: Reagent }) {
+/** 1本ずつ管理するものの、1本の詳しい画面 */
+export function PieceDetail({ r }: { r: Reagent }) {
   const wide = useWide();
   const stock = useStock();
   const book = useBook();
   const item = stock.items.get(r.item);
-  const [finished, setFinished] = useState<{ op: string; scrapped: boolean } | null>(null);
+  const [finished, setFinished] = useState<{ op: string; scrapped: boolean; changes: Change[] } | null>(null);
   const [asking, setAsking] = useState(false);
+  const [counting, setCounting] = useState(false);
+  const [used, setUsed] = useState(1);
   const state = reagentState(r);
   const spend = book.spends.find((x) => x.id === r.spend);
   const orders = item ? ordersOf(book, item) : [];
+  const moves = stock.moves.filter((m) => m.reagent === r.id);
   const missing = kucrsMissing(r, stock);
   const same = unopenedOf(stock, r.item);
   const requested = item && openRequest(stock, item.id);
   const ordered = item && openOrder(context(), item.id);
-  const name = `${item?.name ?? "試薬"}（${r.number || "番号待ち"}）`;
+  const name = `${item?.name ?? "消耗品"}（${r.number || "番号待ち"}）`;
   const set = (label: string, column: string, value: string | null, undo = false, person?: string) => {
     const before = (r.row.cells[column] ?? null) as string | null;
     const who = person ? { [person]: context().who } : {};
@@ -227,8 +64,20 @@ function Detail({ r }: { r: Reagent }) {
   };
   const finish = async (scrapped: boolean) => {
     if (scrapped && !(await confirm({ title: "廃棄を記録しますか", body: `${name}を、在庫から外します。`, action: "廃棄した" }))) return;
-    const op = await commit(`${name}の${scrapped ? "廃棄" : "使い切り"}`, edit(r.id, { 使い切り日: todayJst(), 終わり方: scrapped ? "廃棄" : "使い切り", 使い切った人: context().who }));
-    setFinished({ op, scrapped });
+    await close(`${name}の${scrapped ? "廃棄" : "使い切り"}`, finishReagent(context(), r, scrapped), scrapped);
+  };
+  /** 使い切ったあとは、再発注を尋ねる */
+  const close = async (label: string, changes: Change[], scrapped: boolean) => {
+    const op = await commit(label, [{ ledger: "stock", changes }]);
+    setFinished({ op, scrapped, changes });
+  };
+  const change = async (left: number, reason: "使った" | "数え直した") => {
+    const changes = setLeft(context(), r, left, reason);
+    if (!item || !changes.length) return say("数は合っています");
+    const label = `${name}を${reason}`;
+    setUsed(1);
+    if (left === 0) return close(label, changes, false);
+    await commitStock(item, label, changes, reason === "使った" ? `${withUnit(r.left! - left, item.innerUnit)} 使いました。残り ${withUnit(left, item.innerUnit)}。` : `残りを ${withUnit(left, item.innerUnit)} に直しました。`);
   };
   const trash = async () => {
     if (!(await confirm({ title: "ごみ箱に入れますか", body: `${name}\nまちがえて登録したときに使います。使い終わったものは「使い切り」か「廃棄」を記録してください。`, action: "ごみ箱に入れる" }))) return;
@@ -242,16 +91,64 @@ function Detail({ r }: { r: Reagent }) {
     [r.scrapped ? "廃棄" : "使い切り", r.finished, nameOf(r.finishedBy)],
   ];
   const facts: [string, ReactNode][] = [
+    ["保管場所", placeOf(stock, r)],
     ["買った人", nameOf(r.buyer)],
     ["業者", r.vendor || item?.vendor],
     ["金額", spend && `${comma(spend.amount)}円${spend.count > 1 ? `（${spend.count}${item?.unit ?? ""}）` : ""}`],
     ["研究費", spend && <FundName fund={book.funds.find((f) => f.id === spend.fund)} />],
-    ["同じ品の在庫", `未開封 ${same}${item?.unit ?? ""}`],
+    ["同じ品の在庫", item && stockText(stock, item)],
     ["KUCRS", !item?.kucrs ? "登録は要りません" : missing.length ? `${missing.join("と")}の登録がまだです` : "登録済み"],
     ["メモ", r.row.cells["メモ"] as string | null],
   ];
-  const main =
-    state === "未開封" ? (
+  const counted = item && r.left !== null && !r.finished;
+  const main = counted ? (
+    <section className={l.useBox}>
+      <div className={l.countBox}>
+        <span>残り</span>
+        <strong>
+          {r.left}
+          <small>
+            {" "}
+            / {r.full} {item.innerUnit}
+          </small>
+        </strong>
+        <span className={l.gauge} aria-hidden="true">
+          <i style={{ width: `${Math.min(100, (r.left! / Math.max(r.full!, 1)) * 100)}%` }} />
+        </span>
+      </div>
+      {r.left! > 0 ? (
+        <>
+          <div className={l.ask}>
+            <strong>使った数</strong>
+            <NumberStepper label="使った数" value={Math.min(used, r.left!)} unit={item.innerUnit} max={r.left!} onChange={setUsed} />
+          </div>
+          <button className={`${s.solid} ${wide ? "" : s.big}`} onClick={() => void change(r.left! - Math.min(used, r.left!), "使った")}>
+            使った数を記録する
+          </button>
+        </>
+      ) : (
+        <button className={`${s.solid} ${wide ? "" : s.big}`} onClick={() => void finish(false)}>
+          使い切りを記録する
+        </button>
+      )}
+      <div className={s.actions}>
+        <button className={wide ? s.line : s.quiet} onClick={() => setCounting(true)}>
+          数え直す
+        </button>
+        {state === "未開封" ? (
+          <button className={wide ? s.line : s.quiet} onClick={() => void set("開封", "開封日", todayJst(), true, "開封した人")}>
+            開封だけ記録する
+          </button>
+        ) : (
+          r.left! > 0 && (
+            <button className={wide ? s.line : s.quiet} onClick={() => void finish(false)}>
+              使い切った
+            </button>
+          )
+        )}
+      </div>
+    </section>
+  ) : state === "未開封" ? (
       <button className={`${s.solid} ${wide ? "" : s.big}`} onClick={() => void set("開封", "開封日", todayJst(), true, "開封した人")}>
         開封を記録する
       </button>
@@ -311,6 +208,7 @@ function Detail({ r }: { r: Reagent }) {
         ))}
         {main}
         {item && (requested || ordered) && <p className={s.sub}>{orderText(item, requested, ordered)}</p>}
+        {moves.length > 0 && item && <Moves list={moves} unit={item.innerUnit} />}
         <dl className={l.facts}>
           {facts.map(([k, v]) =>
             v ? (
@@ -338,7 +236,8 @@ function Detail({ r }: { r: Reagent }) {
           )}
         </div>
         <details className={l.more}>
-          <summary>日付を直す・そのほか</summary>
+          <summary>場所と日付を直す・そのほか</summary>
+          <PlaceField label="この1本の保管場所" none={`いつもの場所${item && placeName(stock, item.place) ? `（${placeName(stock, item.place)}）` : ""}`} value={r.place} onChange={(id) => void set("保管場所", "場所ID", id || null, true)} />
           <ul className={l.dates}>
             {[
               ["納品日", "納品"],
@@ -391,9 +290,22 @@ function Detail({ r }: { r: Reagent }) {
           ordered={ordered}
           onUndo={() => {
             setFinished(null);
-            void cancel(finished.op, `${name}の使い切り`, () => edit(r.id, { 使い切り日: null, 終わり方: null, 使い切った人: null }));
+            void cancel(finished.op, `${name}の使い切り`, () => undoOf(finished.changes));
           }}
           onClose={() => setFinished(null)}
+        />
+      )}
+      {counting && item && (
+        <CountDialog
+          title="数え直す"
+          lead={`アプリの残りは ${withUnit(r.left ?? 0, item.innerUnit)} です。実際に残っている数にします。`}
+          unit={item.innerUnit}
+          first={r.left ?? 0}
+          min={0}
+          max={99_999}
+          action="この数にする"
+          onClose={() => setCounting(false)}
+          onDone={(n) => void change(n, "数え直した")}
         />
       )}
       {asking && item && <AskRequest item={item} title="再発注を依頼する" lead={same ? `未開封の在庫が ${same}${item.unit}あります。` : "未開封の在庫はありません。"} cause="手で" number="" onClose={() => setAsking(false)} />}
@@ -430,6 +342,91 @@ export const Orders = ({ list, unit, now }: { list: ReturnType<typeof ordersOf>;
     </ul>
   );
 };
+
+/** 在庫の数を1行で書く。例 2箱（残り 184 prep） */
+export function stockText(stock: Stock, item: Item): string {
+  if (item.kind === "消耗品") return withUnit(onHand(stock, item.id), item.unit);
+  const n = piecesOf(stock, item.id).length;
+  return `${withUnit(n, item.unit)}${item.inner !== null && n ? `（残り ${withUnit(stockLeft(stock, item), item.innerUnit)}）` : ""}`;
+}
+/** 出入りの記録。新しい順 */
+export function Moves({ list, unit, max = 6 }: { list: Move[]; unit: string; max?: number }) {
+  return (
+    <section>
+      <h3 className={l.formHeading}>出入り</h3>
+      <ul className={l.moves}>
+        {list.slice(0, max).map((m) => (
+          <li key={m.id}>
+            <span>
+              {monthDay(m.at.slice(0, 10))} {m.at.slice(11, 16)}
+            </span>
+            <span>
+              {m.reason}
+              {m.by && <span className={l.under}>{nameOf(m.by)}</span>}
+            </span>
+            <strong>
+              {m.delta > 0 ? "+" : "−"}
+              {withUnit(Math.abs(m.delta), unit)}
+            </strong>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+/** 数を直に打ち込める。96 prep のように、1つずつ増やすには多い数のため */
+export function NumberStepper({ label, value, unit, min = 1, max, onChange }: { label: string; value: number; unit: string; min?: number; max: number; onChange: (n: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const put = (n: number) => onChange(Math.min(max, Math.max(min, n)));
+  return (
+    <span className={l.stepper} role="group" aria-label={label}>
+      <button type="button" aria-label="1つ減らす" disabled={value <= min} onClick={() => put(value - 1)}>
+        −
+      </button>
+      <label className={l.stepInput}>
+        <input
+          aria-label={`${label}（${unit}）`}
+          inputMode="numeric"
+          value={typed ?? String(value)}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => {
+            const v = e.target.value.normalize("NFKC").replace(/\D/g, "").slice(0, 5);
+            setTyped(v);
+            if (v) put(Number(v));
+          }}
+          onBlur={() => setTyped(null)}
+        />
+        {unit}
+      </label>
+      <button type="button" aria-label="1つ増やす" disabled={value >= max} onClick={() => put(value + 1)}>
+        ＋
+      </button>
+    </span>
+  );
+}
+export function CountDialog({ title, lead, unit, first, min, max = 9999, action, onDone, onClose }: { title: string; lead: string; unit: string; first: number; min: number; max?: number; action: string; onDone: (n: number) => void; onClose: () => void }) {
+  const [n, setN] = useState(first);
+  return (
+    <Modal title={title} onClose={onClose}>
+      <div className={l.modalBody}>
+        <p>{lead}</p>
+        <div className={l.ask}>
+          <strong>数</strong>
+          <NumberStepper label="数" value={n} unit={unit} min={min} max={max} onChange={setN} />
+        </div>
+        <button
+          className={s.solid}
+          onClick={() => {
+            onClose();
+            onDone(n);
+          }}
+        >
+          {action}
+        </button>
+      </div>
+    </Modal>
+  );
+}
 
 /** 再発注の数を決めて、依頼を出す */
 export function AskRequest({ item, title, lead, cause, number, requested, ordered, onUndo, onClose }: { item: Item; title: string; lead: string; cause: Request["cause"]; number: string; requested?: Request | undefined; ordered?: Request | undefined; onUndo?: () => void; onClose: () => void }) {

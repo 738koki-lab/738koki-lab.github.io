@@ -17,11 +17,7 @@ async function start(page: Page, google: Google, colorScheme: "light" | "dark" =
 const main = (page: Page) => page.getByRole("navigation", { name: "メイン" });
 const menu = async (page: Page, name: string) => {
   if (!narrow(page)) return main(page).getByRole("button", { name }).click();
-  if (name === "消耗品" || name === "試薬") {
-    await main(page).getByRole("button", { name: "在庫" }).click();
-    return page.getByRole("radio", { name }).check();
-  }
-  if (name === "備品" || name === "購入・支出") return main(page).getByRole("button", { name: name === "備品" ? name : "支出" }).click();
+  if (["備品", "購入・支出", "消耗品"].includes(name)) return main(page).getByRole("button", { name: name === "購入・支出" ? "支出" : name }).click();
   await main(page).getByRole("button", { name: "ホーム" }).click();
   await page.getByRole("button", { name: "メニュー" }).click();
   await page.getByRole("main").getByRole("button", { name }).click();
@@ -53,12 +49,13 @@ test("段階3〜5の画面は横にはみ出さず、押せるものは 44 px �
     };
     await main(page).getByRole("button", { name: "ホーム" }).click();
     await check("home");
-    await menu(page, "試薬");
-    await check("reagents");
-    await page.getByRole("button", { name: /脱イオンホルムアミド/ }).click();
-    await check("reagent");
     await menu(page, "消耗品");
     await check("supplies");
+    await page.getByRole("button", { name: /脱イオンホルムアミド/ }).click();
+    await check("pieces");
+    await page.getByRole("button", { name: /R26-0049/ }).click();
+    await check("piece");
+    await menu(page, "消耗品");
     await page.getByRole("button", { name: /フィルター付きチップ/ }).click();
     await check("supply");
     await menu(page, "再発注");
@@ -79,14 +76,14 @@ test("段階3〜5の画面は横にはみ出さず、押せるものは 44 px �
     await menu(page, "備品");
     await page.getByRole("button", { name: /サーマルサイクラー/ }).click();
     await check("asset");
-    await menu(page, "試薬");
-    await page.getByRole("button", { name: "手元の試薬を登録" }).click();
+    await menu(page, "消耗品");
+    await page.getByRole("button", { name: "手元の品を登録" }).click();
     await check("own");
-    await menu(page, "試薬");
+    await menu(page, "消耗品");
     await page.getByRole("button", { name: "届いた品を登録する" }).click();
     await page.getByRole("checkbox", { name: /NEBNext/ }).check();
     await page.getByRole("checkbox", { name: /AMPure/ }).check();
-    await page.getByRole("radio", { name: "試薬として管理する" }).check();
+    await page.getByRole("radio", { name: "1本ずつ管理する" }).check();
     await check("receive");
     await main(page).getByRole("button", { name: "ホーム" }).click();
     await page.getByRole("button", { name: "入力をやめる" }).click();
@@ -137,7 +134,7 @@ test("使い切りから依頼し、もう1台で発注し、届いた品を登�
   await expect(pc.getByRole("row", { name: /学変A公募/ })).toContainText((738_750 - 43_600).toLocaleString("en-US"));
 
   // 届いた
-  await pc.getByRole("navigation", { name: "メイン" }).getByRole("button", { name: "試薬" }).click();
+  await pc.getByRole("navigation", { name: "メイン" }).getByRole("button", { name: "消耗品" }).click();
   await pc.getByRole("button", { name: "届いた品を登録する" }).click();
   await pc.getByRole("checkbox", { name: /KOD One/ }).check();
   await expect(pc.getByRole("heading", { name: "ラベル 2枚" })).toBeVisible();
@@ -234,7 +231,7 @@ test("ひな形に書いた一覧を取り込む。直すところがあれば�
   expect(live(google, "stock", "試薬").filter((r) => ["R26-0050", "R26-0051", "R26-0052"].includes(String(r["管理番号"])))).toHaveLength(3);
   expect(live(google, "stock", "品目").find((r) => r["品名"] === "取り込みのチューブ")!["棚番号"]).toBe("C-0008");
   expect(live(google, "funds", "備品").find((r) => r["資産番号"] === "Z000099999")).toBeTruthy();
-  await page.getByRole("button", { name: "試薬のラベル 3枚" }).click();
+  await page.getByRole("button", { name: "1本ずつのラベル 3枚" }).click();
   await expect(page.getByRole("img").first()).toBeVisible();
 });
 
@@ -242,13 +239,14 @@ test("つながらない間の開封と取り出しは、つながったあと�
   await start(page, google);
   await scan(page, "C-0005");
   await expect(page.getByRole("heading", { name: "ワイプ" })).toBeVisible();
+  await page.waitForLoadState("networkidle"); // 開いたときの同期が終わってから切る
   await context.setOffline(true);
   await page.getByRole("button", { name: "1つ取り出した" }).click();
   await expect(page.getByText(/残り11個/).first()).toBeVisible();
   const taken = () => live(google, "stock", "消耗品の出入り").filter((r) => r["理由"] === "取り出した").length;
   expect(taken()).toBe(4);
-  await menu(page, "試薬");
-  await page.getByRole("button", { name: "手元の試薬を登録" }).click();
+  await menu(page, "消耗品");
+  await page.getByRole("button", { name: "手元の品を登録" }).click();
   await expect(page.getByText("番号を付けるため、Google につながっているときだけ登録できます。")).toBeVisible();
   await context.setOffline(false);
   await expect.poll(taken).toBe(5);
@@ -260,7 +258,7 @@ test("一部だけ届いたら、残りを発注中のままにし、金額を�
   await scan(page, "C-0005");
   await expect(page.getByRole("heading", { name: "ワイプ" })).toBeVisible();
   await page.waitForLoadState("networkidle");
-  await menu(page, "試薬");
+  await menu(page, "消耗品");
   await page.getByRole("button", { name: "届いた品を登録する" }).click();
   await page.getByRole("checkbox", { name: /AMPure/ }).check();
   await page.getByRole("group", { name: "AMPure XP 5 mLの届いた数" }).getByRole("button", { name: "1つ減らす" }).click();
@@ -272,8 +270,8 @@ test("一部だけ届いたら、残りを発注中のままにし、金額を�
   const lines = () => live(google, "funds", "購入・支出").filter((r) => r["品名"] === "AMPure XP 5 mL").map((r) => [r["数"], r["金額"], !!r["納品日"]]);
   await expect.poll(lines).toEqual(expect.arrayContaining([[2, 25_600, true], [1, 12_800, false]]));
 
-  await menu(page, "試薬");
-  await page.getByRole("button", { name: "手元の試薬を登録" }).click();
+  await menu(page, "消耗品");
+  await page.getByRole("button", { name: "手元の品を登録" }).click();
   await page.getByRole("radio", { name: /エタノール/ }).check();
   await page.getByRole("button", { name: "1つ増やす" }).click();
   await page.getByRole("button", { name: "登録してラベルへ" }).click();
@@ -289,4 +287,79 @@ test("大学の残高を入れると、差が出る", async ({ page, google }) =
   await page.getByRole("button", { name: "記録する", exact: true }).click();
   await expect(page.getByText(/大学の残高のほうが .*円 少ない/)).toBeVisible();
   await expect.poll(() => live(google, "funds", "大学の残高").at(-1)).toMatchObject({ 残高: 100_000 });
+});
+
+test("単位と保管場所を選んでキットを登録し、使った prep で残りが減る", async ({ page, google }, info) => {
+  test.setTimeout(60_000);
+  await start(page, google);
+  await menu(page, "設定");
+  await page.getByLabel(/足す場所/).fill("冷蔵庫1");
+  await page.getByLabel(/足す場所/).press("Enter");
+  await expect(page.getByRole("button", { name: "冷蔵庫1を消す" })).toBeVisible();
+  await page.getByLabel(/足す場所/).fill("−20℃ 冷凍庫A 2段目");
+  await page.getByLabel(/足す場所/).press("Enter");
+  await page.getByRole("button", { name: "−20℃ 冷凍庫A 2段目を上へ" }).click();
+  await expect.poll(() => live(google, "stock", "保管場所").sort((a, b) => Number(a["並び順"]) - Number(b["並び順"])).map((r) => r["名前"])).toEqual(["−20℃ 冷凍庫A 2段目", "冷蔵庫1"]);
+
+  await menu(page, "消耗品");
+  await page.getByRole("button", { name: "手元の品を登録" }).click();
+  await page.getByRole("radio", { name: "新しい品目" }).check();
+  await expect(page.getByRole("radio", { name: "1本ずつ管理" })).toBeChecked();
+  await page.getByLabel("品名").fill("DNA 抽出キット");
+  await page.getByLabel("数える単位").selectOption("箱");
+  await page.getByLabel("1箱に入っている数").fill("96");
+  await page.getByRole("button", { name: "登録してラベルへ" }).click();
+  await expect(page.getByText("中身の単位を選んでください。")).toBeVisible();
+  await page.getByLabel("中身の単位").selectOption("prep");
+  await page.getByLabel("いつもの保管場所").selectOption("冷蔵庫1");
+  await page.getByLabel(/^下限（prep）/).fill("100");
+  await page.getByRole("radio", { name: "要らない" }).check();
+  await page.getByRole("button", { name: "1つ増やす" }).click();
+  await page.screenshot({ path: info.outputPath("new.png"), fullPage: true });
+  await page.getByRole("button", { name: "登録してラベルへ" }).click();
+  await expect(page.getByRole("img").first()).toBeVisible();
+  const kit = live(google, "stock", "品目").find((r) => r["品名"] === "DNA 抽出キット")!;
+  expect(kit).toMatchObject({ 種類: "試薬", 単位: "箱", 中身の数: 96, 中身の単位: "prep", 下限: 100 });
+  await scan(page, "R26-0050");
+  await expect(page.getByText("冷蔵庫1").first()).toBeVisible();
+  await page.getByLabel("使った数（prep）").fill("8");
+  await page.screenshot({ path: info.outputPath("kit.png"), fullPage: true });
+  await page.getByRole("button", { name: "使った数を記録する" }).click();
+  await expect(page.getByText("8 prep 使いました。残り 88 prep。")).toBeVisible();
+  const piece = () => live(google, "stock", "試薬").find((r) => r["管理番号"] === "R26-0050")!;
+  await expect.poll(() => piece()["開封日"]).toBe("2026-12-24");
+  await page.getByRole("button", { name: "取り消す" }).click();
+  await expect.poll(() => piece()["開封日"]).toBeNull();
+  await expect(page.getByText("/ 96 prep")).toBeVisible();
+  // 数え直して 0 にすると使い切り。残りの合計が下限を下回るので、依頼もできている
+  await page.getByRole("button", { name: "数え直す" }).click();
+  await page.getByRole("dialog").getByLabel("数（prep）").fill("0");
+  await page.getByRole("dialog").getByRole("button", { name: "この数にする" }).click();
+  await expect(page.getByRole("dialog", { name: "使い切りを記録しました" })).toContainText("の再発注を依頼しています。");
+  await page.getByRole("dialog").getByRole("button", { name: "閉じる" }).last().click();
+  await expect.poll(() => piece()["使い切り日"]).toBe("2026-12-24");
+  expect(live(google, "stock", "再発注の依頼").filter((r) => r["品目ID"] === kit["ID"])).toMatchObject([{ きっかけ: "下限", 状態: "依頼中" }]);
+
+  // 1本だけ、別の場所へ
+  await scan(page, "R26-0051", 12);
+  await page.getByText("場所と日付を直す・そのほか").click();
+  await page.getByLabel("この1本の保管場所").selectOption("−20℃ 冷凍庫A 2段目");
+  await expect.poll(() => live(google, "stock", "試薬").find((r) => r["管理番号"] === "R26-0051")!["場所ID"]).toBe(live(google, "stock", "保管場所").find((r) => String(r["名前"]).startsWith("−20℃"))!["ID"]);
+  await menu(page, "消耗品");
+  await page.getByRole("searchbox").fill("冷凍庫A");
+  await expect(page.getByRole("button", { name: /DNA 抽出キット/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /エタノール/ })).toHaveCount(0);
+  await expect(page.getByText("残り 96 prep")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("list.png"), fullPage: true });
+  // 使っている場所は消せない。名前を変えると、すべてに反映する
+  await menu(page, "設定");
+  await page.getByRole("button", { name: "冷蔵庫1を消す" }).click();
+  await expect(page.getByText(/「冷蔵庫1」には 1件の消耗品があります/)).toBeVisible();
+  await page.getByRole("button", { name: "−20℃ 冷凍庫A 2段目の名前を変える" }).click();
+  await page.getByLabel("保管場所の名前").fill("冷凍庫B");
+  await page.getByRole("button", { name: "保存する" }).click();
+  await expect.poll(() => live(google, "stock", "保管場所").map((r) => r["名前"])).toContain("冷凍庫B");
+  await menu(page, "消耗品");
+  await page.getByRole("searchbox").fill("冷凍庫B");
+  await expect(page.getByRole("button", { name: /DNA 抽出キット/ })).toBeVisible();
 });

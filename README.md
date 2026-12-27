@@ -1,6 +1,6 @@
 # ラボ台帳
 
-研究費、購入、試薬、消耗品、備品を管理する、個人用の PWA。いまは段階5まで。
+研究費、購入、消耗品（試薬を含む）、備品を管理する、個人用の PWA。いまは段階5まで。
 
 - 使い方：[docs/guide.md](docs/guide.md)
 - 仕様：[docs/spec.md](docs/spec.md)、決めたこと：[docs/decisions.md](docs/decisions.md)

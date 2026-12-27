@@ -335,7 +335,7 @@ test("シートが消されたら、次の読み込みで作り直す", async ()
 
 test("台帳のほうが新しければ、読むだけにする", async () => {
   const d = await connected();
-  google.edit("stock", "設定", 1, { 値: "3" });
+  google.edit("stock", "設定", 1, { 値: "4" });
   await d.engine.sync();
   expect(d.engine.getSnapshot().readOnly).toBe(true);
   await put(d, "足す", add("品目", ulid(), item("A")));
@@ -388,6 +388,8 @@ function downgrade(): void {
     sheet.rows = sheet.rows.map((r, n) => [...keep.map((i) => r[i] ?? null), n ? "自分のメモ" : "本人の列"]);
     sheet.columnCount = keep.length + 1;
   }
+  const file = [...google.files.values()].find((f) => f.appProperties["labLedger"] === "stock")!;
+  file.sheets = file.sheets.filter((s) => s.title !== "保管場所");
   const settings = google.sheet("stock", "設定").rows;
   settings.find((r) => r[0] === "台帳の版")![1] = "1";
 }
@@ -405,7 +407,8 @@ test("版1の台帳には、右端に列を足す。本人の列と記録は変�
   expect(now).toHaveLength(1);
   expect(now[0]).toMatchObject({ ...old[0], 本人の列: "自分のメモ", 買った人: null });
   expect(google.sheet("stock", "試薬").rows[0]!.filter((h) => h === "買った人")).toHaveLength(1);
-  expect(google.records("stock", "設定").find((r) => r["キー"] === "台帳の版")!["値"]).toBe("2");
+  expect(google.records("stock", "設定").find((r) => r["キー"] === "台帳の版")!["値"]).toBe("3");
+  expect(google.records("stock", "保管場所")).toEqual([]); // 版3で足したシート
   expect(b.engine.getSnapshot().problems).toEqual([]);
   google.log = [];
   await b.engine.sync();

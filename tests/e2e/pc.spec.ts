@@ -37,7 +37,7 @@ test("1時間以上開いたままでも、自動でつなぎ直し、見てい�
   await page.getByRole("button", { name: "設定" }).click();
   await keepOpen(page);
   google.api.tokens = new Set(["token-2"]);
-  await page.clock.runFor(61 * 60_000);
+  await page.clock.fastForward(61 * 60_000); // 1分ずつ進めると、つなぎ直しの途中で次の分が来て、2回になることがある
   await expect.poll(() => google.asked.filter((p) => p.get("prompt") === "none").length).toBe(1);
   expect(google.asked.at(-1)!.get("login_hint")).toBe("me@example.com");
   await expect(page.getByRole("heading", { name: "設定", level: 1 })).toBeVisible();
@@ -68,7 +68,7 @@ test("入力の途中では、自動で移らず、離れる前に確かめる",
   await page.getByRole("button", { name: "署名を変える" }).click();
   await page.getByLabel("署名").fill("書きかけ");
   google.api.tokens = new Set(["token-2"]);
-  await page.clock.runFor(61 * 60_000);
+  await page.clock.fastForward(61 * 60_000); // 1分ずつ進めると、つなぎ直しの途中で次の分が来て、2回になることがある
   expect(google.asked.length).toBe(1);
   await page.getByRole("button", { name: "ホーム" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "やめる", exact: true }).click();

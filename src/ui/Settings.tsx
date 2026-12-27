@@ -13,6 +13,7 @@ import { nav } from "./nav";
 import { canUsePasskey, passkeyName } from "./passkey";
 import { connect, disconnect, drive, engine, useConnection, useEngine } from "./services";
 import { saveFile, todayJst, useBook } from "./parts";
+import { PlacesSection } from "./Places";
 import { ShareSection } from "./Share";
 import { XLSX } from "./Spend";
 import { StudentSection } from "./StudentSetup";
@@ -142,6 +143,7 @@ export function Settings() {
           </section>
         )}
         <LockSection />
+        {phase === "ready" && link && <PlacesSection />}
         {phase === "ready" && link && <ShareSection />}
         {phase === "ready" && link && <StudentSection />}
         {phase === "ready" && (

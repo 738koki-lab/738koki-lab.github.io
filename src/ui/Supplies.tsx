@@ -1,17 +1,16 @@
-import { useState } from "react";
-import { editRow, isOrdered, monthDay } from "../core/book";
-import { isLow, moveStock, onHand, openOrder, openRequest, ordersOf, type Item } from "../core/stock";
-import type { Change, Part } from "../core/sync/model";
-import { isoJst } from "../core/time";
+import { useEffect, useState } from "react";
+import { isOrdered } from "../core/book";
+import { isLow, itemPlaces, kucrsMissing, leftUnit, moveStock, onHand, openOrder, openRequest, ordersOf, piecesOf, placeName, placeOf, stockLeft, withUnit, type Item, type Reagent, type Stock } from "../core/stock";
 import { ConnectPanel } from "./ConnectPanel";
 import { useWide } from "./device";
 import { say } from "./dialog";
 import { Icon } from "./icons";
+import { Hazards } from "./ItemForm";
 import { LabelImage, labelOf } from "./Labels";
 import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
-import { Chips, commit, context, matches, Modal, nameOf, SearchBox, Stepper, useBook, useStock } from "./parts";
-import { AskRequest, Orders, orderText, shortDay, StockTabs } from "./Reagents";
+import { Chips, commitStock, context, itemSub, matches, SearchBox, useBook, useStock } from "./parts";
+import { AskRequest, CountDialog, Danger, Moves, Orders, orderText, PieceDetail, shortDay, StateMark, stockText } from "./Reagents";
 import { useEngine } from "./services";
 import l from "./ledger.module.css";
 import s from "./ui.module.css";
@@ -28,55 +27,75 @@ function Blocks({ n, low, max }: { n: number; low: number | null; max: number })
   );
 }
 
+const TABS = ["すべて", "下限を下回った", "開封中", "在庫なし", "KUCRS 未登録"] as const;
+const inTab = (stock: Stock, item: Item, tab: string) => {
+  const left = stockLeft(stock, item);
+  if (tab === "下限を下回った") return isLow(item, left);
+  if (tab === "開封中") return piecesOf(stock, item.id).some((r) => r.opened);
+  if (tab === "在庫なし") return left <= 0;
+  if (tab === "KUCRS 未登録") return stock.reagents.some((r) => r.item === item.id && kucrsMissing(r, stock).length > 0);
+  return true;
+};
+/** 詳しい画面から戻っても残す */
+const kept = { tab: "すべて", query: "" };
+const SHOW = 300;
+
+/** 消耗品の一覧。品目ごとに1行にまとめる。右には、選んだ品目か、その中の1本を出す */
 export function Supplies() {
   const { phase } = useEngine();
   const stock = useStock();
-  const book = useBook();
   const wide = useWide();
-  const { id } = useView();
-  const [tab, setTab] = useState("すべて");
-  const [query, setQuery] = useState("");
-  const title = wide ? "消耗品" : "在庫";
+  const view = useView();
+  const { id } = view;
+  const [tab, setTab] = useState(view.tab ?? kept.tab);
+  const [query, setQuery] = useState(view.tab ? "" : kept.query);
+  useEffect(() => void Object.assign(kept, { tab, query }), [tab, query]);
   if (phase !== "ready")
     return (
       <>
-        <PageHead title={title} />
+        <PageHead title="消耗品" />
         <ConnectPanel />
       </>
     );
-  const items = [...stock.items.values()].filter((i) => i.kind === "消耗品");
-  const selected = items.find((i) => i.id === id);
+  const piece = view.page === "reagents" ? stock.reagents.find((r) => r.id === id) : undefined;
+  const selected = stock.items.get(piece?.item ?? id ?? "");
+  const detail = piece ? <PieceDetail key={piece.id} r={piece} /> : selected && <Detail key={selected.id} item={selected} />;
   if (id && !wide)
-    return selected ? (
-      <Detail key={selected.id} item={selected} />
-    ) : (
-      <>
-        <PageHead title="消耗品" back />
-        <p>この消耗品は、ごみ箱に入っているか、台帳にありません。</p>
-      </>
+    return (
+      detail || (
+        <>
+          <PageHead title="消耗品" back />
+          <p>この消耗品は、ごみ箱に入っているか、台帳にありません。</p>
+        </>
+      )
     );
-  const rows = items.map((item) => ({ item, n: onHand(stock, item.id) })).sort((a, b) => Number(isLow(b.item, b.n)) - Number(isLow(a.item, a.n)) || a.item.shelf.localeCompare(b.item.shelf));
-  const low = rows.filter((r) => isLow(r.item, r.n));
-  const list = (tab === "すべて" || query.trim() ? rows : low).filter((r) => matches(query, r.item.shelf, r.item.name, r.item.model, r.item.maker));
+  const items = [...stock.items.values()].sort((a, b) => Number(isLow(b, stockLeft(stock, b))) - Number(isLow(a, stockLeft(stock, a))) || a.name.localeCompare(b.name, "ja"));
+  const list = items.filter((i) => (query.trim() ? matches(query, i.shelf, i.name, i.model, i.maker, ...itemPlaces(stock, i), ...stock.reagents.filter((r) => r.item === i.id).flatMap((r) => [r.number, r.buyer])) : inTab(stock, i, tab)));
   const add = (
-    <button className={s.solid} onClick={() => void nav.push({ page: "item", tab: "消耗品" })}>
-      品目を追加
+    <button className={s.line} onClick={() => void nav.push({ page: "own" })}>
+      手元の品を登録
     </button>
   );
+  const receive = (
+    <button className={s.solid} onClick={() => void nav.push({ page: "receive" })}>
+      届いた品を登録する
+    </button>
+  );
+  const open = (i: Item) => void (id && wide ? nav.replace : nav.push)({ page: "supplies", id: i.id });
   return (
     <>
-      <PageHead title={title}>
-        {wide && items.length > 0 && (
+      <PageHead title="消耗品">
+        {wide && items.some((i) => i.shelf) && (
           <button className={s.line} onClick={() => void nav.push({ page: "labels", tab: "shelf" })}>
             棚のラベルを印刷
           </button>
         )}
         {wide && add}
+        {wide && receive}
       </PageHead>
-      {!wide && <StockTabs page="supplies" />}
       {!items.length ? (
         <section className={s.card}>
-          <p>まだ消耗品がありません。品目を追加すると、棚に貼るラベルと、在庫の数を管理できます。</p>
+          <p>まだ消耗品がありません。試薬、チップ、手袋など、手元にある品を登録すると、番号とラベルを作り、在庫を管理できます。</p>
           <div className={s.actions}>
             {add}
             <button className={s.line} onClick={() => void nav.push({ page: "import" })}>
@@ -87,23 +106,15 @@ export function Supplies() {
       ) : (
         <>
           <div className={l.tools}>
-            <SearchBox label="消耗品を探す" placeholder="品名や番号の一部でも探せます" value={query} onChange={setQuery} />
-            <Chips
-              label="在庫"
-              tabs={[
-                ["すべて", rows.length],
-                ["下限を下回った", low.length],
-              ]}
-              value={query.trim() ? "" : tab}
-              onChange={(t) => (setTab(t), setQuery(""))}
-            />
+            <SearchBox label="消耗品を探す" placeholder="品名・番号・場所で探す" value={query} onChange={setQuery} />
+            <Chips label="在庫" tabs={TABS.map((t) => [t, items.filter((i) => inTab(stock, i, t)).length])} value={query.trim() ? "" : tab} onChange={(t) => (setTab(t), setQuery(""))} />
           </div>
-          <div className={l.split} data-open={!!selected}>
+          <div className={l.split} data-open={!!detail}>
             {wide ? (
               <table className={`${l.table} ${l.stockTable}`}>
                 <thead>
                   <tr>
-                    {["番号", "品名", "在庫（線が下限）", "下限", "前回の注文", "状態"].map((h) => (
+                    {["品名", "在庫", "場所", "注意", "状態"].map((h) => (
                       <th key={h} scope="col">
                         {h}
                       </th>
@@ -111,69 +122,68 @@ export function Supplies() {
                   </tr>
                 </thead>
                 <tbody>
-                  {list.map(({ item, n }) => {
-                    const last = ordersOf(book, item)[0];
-                    return (
-                      <tr key={item.id} aria-selected={item.id === id}>
-                        <td className={l.mono}>{item.shelf || "番号待ち"}</td>
-                        <th scope="row">
-                          <button className={l.open} onClick={() => void (id ? nav.replace : nav.push)({ page: "supplies", id: item.id })}>
-                            {item.name}
-                          </button>
-                        </th>
-                        <td>
-                          <span className={l.onHand} data-low={isLow(item, n)}>
-                            <strong>
-                              {n}
-                              {item.unit}
-                            </strong>
-                            <Blocks n={n} low={item.low} max={20} />
-                          </span>
-                        </td>
-                        <td>{item.low === null ? "" : `${item.low}${item.unit}`}</td>
-                        <td>{last && `${shortDay(last.date)}　${last.count}${item.unit}`}</td>
-                        <td>{openRequest(stock, item.id) ? <span className={l.tag} data-tone="warn">依頼中</span> : (last && isOrdered(last)) || openOrder(context(), item.id) ? "発注中" : ""}</td>
-                      </tr>
-                    );
-                  })}
+                  {list.slice(0, SHOW).map((i) => (
+                    <tr key={i.id} aria-selected={i.id === selected?.id}>
+                      <th scope="row">
+                        <button className={l.open} onClick={() => open(i)}>
+                          {i.name}
+                        </button>
+                        <span className={l.under}>{[i.shelf, itemSub(i)].filter(Boolean).join("　")}</span>
+                      </th>
+                      <td>
+                        <OnHand item={i} blocks />
+                      </td>
+                      <td>{itemPlaces(stock, i).join("、")}</td>
+                      <td>
+                        <span className={l.tags}>
+                          <Hazards item={i} />
+                          {inTab(stock, i, "KUCRS 未登録") && <span className={l.quietTag}>KUCRS 未登録</span>}
+                        </span>
+                      </td>
+                      <td>
+                        <OrderMark item={i} />
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             ) : (
               <ul className={l.phoneSpends}>
-                {list.map(({ item, n }) => (
-                  <li key={item.id}>
-                    <button onClick={() => void nav.push({ page: "supplies", id: item.id })}>
-                      <strong>{item.name}</strong>
-                      <span className={l.onHand} data-low={isLow(item, n)}>
-                        <strong>
-                          {n}
-                          {item.unit}
-                        </strong>
-                      </span>
-                      <span className={l.mono}>{item.shelf || "番号待ち"}</span>
-                      <span className={l.phoneState} data-tone={isLow(item, n) ? "warn" : ""}>
-                        {openRequest(stock, item.id) ? "依頼中" : isLow(item, n) ? "下限を下回った" : ""}
+                {list.slice(0, SHOW).map((i) => (
+                  <li key={i.id}>
+                    <button onClick={() => open(i)}>
+                      <strong>{i.name}</strong>
+                      <OnHand item={i} />
+                      <span>{itemPlaces(stock, i).join("、") || itemSub(i)}</span>
+                      <span className={l.phoneState}>
+                        <OrderMark item={i} />
                       </span>
                     </button>
                   </li>
                 ))}
               </ul>
             )}
-            {wide && selected && (
+            {wide && detail && (
               <aside className={`${l.panel} ${l.sticky}`} aria-label="選んだ消耗品">
-                <Detail key={selected.id} item={selected} />
+                {detail}
               </aside>
             )}
           </div>
           {!list.length && <p className={l.none}>当てはまる消耗品はありません。</p>}
+          {list.length > SHOW && <p className={l.none}>はじめの {SHOW}件だけを出しています。検索で絞り込んでください。</p>}
           {!wide && (
             <div className={s.stack}>
-              <button className={`${s.line} ${s.big}`} onClick={() => void nav.push({ page: "item", tab: "消耗品" })}>
-                品目を追加
+              <button className={`${s.line} ${s.big}`} onClick={() => void nav.push({ page: "receive" })}>
+                届いた品を登録する
               </button>
-              <button className={s.text} onClick={() => void nav.push({ page: "labels", tab: "shelf" })}>
-                棚のラベルを印刷
+              <button className={s.text} onClick={() => void nav.push({ page: "own" })}>
+                手元の品を登録
               </button>
+              {items.some((i) => i.shelf) && (
+                <button className={s.text} onClick={() => void nav.push({ page: "labels", tab: "shelf" })}>
+                  棚のラベルを印刷
+                </button>
+              )}
             </div>
           )}
         </>
@@ -181,26 +191,147 @@ export function Supplies() {
     </>
   );
 }
+/** 一覧に出す在庫。1本ずつ管理するものは、本数のあとに、残りか状態の内訳を出す */
+function OnHand({ item, blocks }: { item: Item; blocks?: boolean }) {
+  const stock = useStock();
+  const left = stockLeft(stock, item);
+  const pieces = piecesOf(stock, item.id);
+  const opened = pieces.filter((r) => r.opened).length;
+  const count = item.kind === "消耗品" ? left : pieces.length;
+  const detail = item.kind === "消耗品" || !count ? "" : item.inner !== null ? `残り ${withUnit(left, item.innerUnit)}` : [count - opened && `未開封 ${count - opened}`, opened && `開封中 ${opened}`].filter(Boolean).join("・");
+  return (
+    <span className={l.onHand} data-low={isLow(item, left)}>
+      <strong>{withUnit(count, item.unit)}</strong>
+      {blocks && item.kind === "消耗品" && <Blocks n={left} low={item.low} max={20} />}
+      {detail && <span className={l.under}>{detail}</span>}
+    </span>
+  );
+}
+function OrderMark({ item }: { item: Item }) {
+  const stock = useStock();
+  const book = useBook();
+  if (openRequest(stock, item.id))
+    return (
+      <span className={l.tag} data-tone="warn">
+        依頼中
+      </span>
+    );
+  if (ordersOf(book, item).some(isOrdered) || openOrder(context(), item.id)) return "発注中";
+  return isLow(item, stockLeft(stock, item)) ? "下限を下回った" : null;
+}
 
 type Reason = "取り出した" | "届いた" | "数え直した";
 /** 在庫の増減を記録する。spend は、届いた品の発注と結ぶ番号 */
 export async function recordMove(item: Item, delta: number, reason: Reason, text: string, spend = ""): Promise<void> {
   const c = context();
-  const changes = moveStock(c, c.stock.items.get(item.id)!, delta, reason, spend);
-  const ids = changes.flatMap((x) => (x.type === "add" ? [x.id] : []));
-  const undo = (): Part[] => {
-    const now = context().stock;
-    const at = isoJst(Date.now());
-    const gone = (sheet: string, row: Parameters<typeof editRow>[1] | undefined): Change[] => (row ? [editRow(sheet, row, { 削除日時: at })!] : []);
-    const request = now.requests.find((r) => ids.includes(r.id) && r.state === "依頼中");
-    return [{ ledger: "stock", changes: [...gone("消耗品の出入り", now.moves.find((m) => ids.includes(m.id))?.row), ...gone("再発注の依頼", request?.row)] }];
-  };
-  await commit(`${item.name}を${reason}`, [{ ledger: "stock", changes }], text, undo);
-  const made = context().stock.requests.find((r) => ids.includes(r.id));
-  if (made) say(`${text} 下限を下回ったので、${made.count}${item.unit}の再発注を依頼しました`, () => void commit(`${item.name}の取り消し`, undo(), "取り消しました"));
+  await commitStock(item, `${item.name}を${reason}`, moveStock(c, c.stock.items.get(item.id)!, delta, reason, spend), text);
 }
 
+/** 品目の詳しい画面 */
 function Detail({ item }: { item: Item }) {
+  return item.kind === "試薬" ? <PiecesDetail item={item} /> : <CountDetail item={item} />;
+}
+const itemLine = (item: Item, wide: boolean) => [item.maker, itemSub(item), wide && item.vendor, wide && item.price !== null && `${item.price.toLocaleString("en-US")}円`].filter(Boolean).join("　");
+/** 1本ずつ管理する品目。中の1本ずつを並べる */
+function PiecesDetail({ item }: { item: Item }) {
+  const wide = useWide();
+  const stock = useStock();
+  const book = useBook();
+  const [asking, setAsking] = useState(false);
+  const pieces = piecesOf(stock, item.id);
+  const done = stock.reagents.filter((r) => r.item === item.id && r.finished);
+  const orders = ordersOf(book, item);
+  const requested = openRequest(stock, item.id);
+  const ordered = openOrder(context(), item.id);
+  const left = stockLeft(stock, item);
+  const unit = leftUnit(item);
+  const opened = pieces.filter((r) => r.opened).length;
+  const note = orderText(item, requested, ordered) || (item.low === null ? "" : isLow(item, left) ? `下限の ${withUnit(item.low, unit)} を下回っています。` : `下限は ${withUnit(item.low, unit)} です。`);
+  const row = (r: Reagent) => {
+    const missing = kucrsMissing(r, stock).length > 0;
+    return (
+      <li key={r.id}>
+        <button onClick={() => void nav.push({ page: "reagents", id: r.id })}>
+          <span className={l.mono}>{r.number || "番号待ち"}</span>
+          <StateMark r={r} />
+          <span className={l.under}>
+            {[r.left !== null && !r.finished && `残り ${r.left} / ${withUnit(r.full!, item.innerUnit)}`, r.finished ? shortDay(r.finished) : placeOf(stock, r), missing && "KUCRS 未登録"].filter(Boolean).join("　")}
+          </span>
+        </button>
+      </li>
+    );
+  };
+  return (
+    <>
+      {!wide && (
+        <header className={l.cardHead}>
+          <button className={s.round} aria-label="戻る" onClick={() => void nav.back()}>
+            <Icon name="back" />
+          </button>
+          <span>消耗品</span>
+          <span />
+        </header>
+      )}
+      <article className={l.detail}>
+        <header>
+          {wide && (
+            <div className={l.panelHead}>
+              <span />
+              <button className={s.round} aria-label="閉じる" onClick={() => void nav.back()}>
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+          )}
+          <h2 className={l.itemName}>{item.name}</h2>
+          <span className={s.sub}>{itemLine(item, wide)}</span>
+        </header>
+        {item.hazards.length > 0 && <Danger item={item} />}
+        <div className={l.countBox} data-low={isLow(item, left)}>
+          <span>在庫</span>
+          <strong>
+            {pieces.length}
+            <small> {item.unit}</small>
+          </strong>
+          <p>
+            {[item.inner !== null && pieces.length > 0 && `残りは合わせて ${withUnit(left, item.innerUnit)} です。`, pieces.length > 0 && `${[pieces.length > opened && `未開封 ${pieces.length - opened}`, opened && `開封中 ${opened}`].filter(Boolean).join("・")}。`, note].filter(Boolean).join("")}
+          </p>
+        </div>
+        {pieces.length > 0 && <ul className={l.pieces}>{pieces.map(row)}</ul>}
+        <div className={s.actions}>
+          {!requested && (
+            <button className={pieces.length ? s.line : s.solid} onClick={() => setAsking(true)}>
+              再発注を依頼する
+            </button>
+          )}
+          <button className={s.line} onClick={() => void nav.push({ page: "own", ids: [item.id] })}>
+            手元の品を足す
+          </button>
+        </div>
+        {orders.length > 0 && (
+          <section>
+            <h3 className={l.formHeading}>これまでの注文</h3>
+            <Orders list={orders} unit={item.unit} />
+          </section>
+        )}
+        {done.length > 0 && (
+          <details className={l.more}>
+            <summary>使い切ったもの {done.length}</summary>
+            <ul className={l.pieces}>{done.slice(0, 50).map(row)}</ul>
+          </details>
+        )}
+        <div className={s.actions}>
+          <button className={s.quiet} onClick={() => void nav.push({ page: "item", id: item.id })}>
+            品目を直す
+          </button>
+        </div>
+      </article>
+      {asking && <AskRequest item={item} title="再発注を依頼する" lead={`在庫は ${stockText(stock, item)}です。`} cause="手で" number="" onClose={() => setAsking(false)} />}
+    </>
+  );
+}
+
+/** 数だけ管理する品目 */
+function CountDetail({ item }: { item: Item }) {
   const wide = useWide();
   const stock = useStock();
   const book = useBook();
@@ -251,8 +382,9 @@ function Detail({ item }: { item: Item }) {
             </div>
           )}
           <h2 className={l.itemName}>{item.name}</h2>
-          <span className={s.sub}>{[item.size, wide && item.vendor, wide && item.price !== null && `${item.price.toLocaleString("en-US")}円`].filter(Boolean).join("　")}</span>
+          <span className={s.sub}>{itemLine(item, wide)}</span>
         </header>
+        {item.hazards.length > 0 && <Danger item={item} />}
         <div className={l.countBox} data-low={low}>
           <span>残り</span>
           <strong>
@@ -275,8 +407,14 @@ function Detail({ item }: { item: Item }) {
           </button>
           </div>
         </div>
-        {!wide && (
+        {(placeName(stock, item.place) || !wide) && (
           <dl className={l.facts}>
+            {placeName(stock, item.place) && (
+              <div>
+                <dt>保管場所</dt>
+                <dd>{placeName(stock, item.place)}</dd>
+              </div>
+            )}
             <div>
               <dt>前に取り出した日</dt>
               <dd>{last ? shortDay(last.at.slice(0, 10)) : "まだありません"}</dd>
@@ -289,25 +427,7 @@ function Detail({ item }: { item: Item }) {
             <Orders list={orders} unit={item.unit} />
           </section>
         )}
-        {moves.length > 0 && (
-          <section>
-            <h3 className={l.formHeading}>出入り</h3>
-            <ul className={l.moves}>
-              {moves.slice(0, wide ? 6 : 4).map((m) => (
-                <li key={m.id}>
-                  <span>
-                    {monthDay(m.at.slice(0, 10))} {m.at.slice(11, 16)}
-                  </span>
-                  <span>
-                    {m.reason}
-                    {m.by && <span className={l.under}>{nameOf(m.by)}</span>}
-                  </span>
-                  <strong>{m.delta > 0 ? `+${m.delta}` : `−${-m.delta}`}</strong>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        {moves.length > 0 && <Moves list={moves} unit={item.unit} max={wide ? 6 : 4} />}
         {wide && label && (
           <section>
             <h3 className={l.formHeading}>棚に貼るラベル</h3>
@@ -329,9 +449,9 @@ function Detail({ item }: { item: Item }) {
         </div>
       </article>
       {asking === "request" && <AskRequest item={item} title="再発注を依頼する" lead={`残りは ${n}${item.unit}です。`} cause="手で" number="" onClose={() => setAsking(null)} />}
-      {asking === "add" && <Count title="届いた数を足す" lead="注文の記録がない分を、在庫に足します。" unit={item.unit} first={item.usual ?? 1} min={1} action="足す" onClose={() => setAsking(null)} onDone={(v) => void move(v, "届いた", `${v}${item.unit}足しました。`)} />}
+      {asking === "add" && <CountDialog title="届いた数を足す" lead="注文の記録がない分を、在庫に足します。" unit={item.unit} first={item.usual ?? 1} min={1} action="足す" onClose={() => setAsking(null)} onDone={(v) => void move(v, "届いた", `${v}${item.unit}足しました。`)} />}
       {asking === "count" && (
-        <Count
+        <CountDialog
           title="数え直す"
           lead={`アプリの数は ${n}${item.unit}です。実際に数えた数にします。`}
           unit={item.unit}
@@ -343,28 +463,5 @@ function Detail({ item }: { item: Item }) {
         />
       )}
     </>
-  );
-}
-function Count({ title, lead, unit, first, min, action, onDone, onClose }: { title: string; lead: string; unit: string; first: number; min: number; action: string; onDone: (n: number) => void; onClose: () => void }) {
-  const [n, setN] = useState(first);
-  return (
-    <Modal title={title} onClose={onClose}>
-      <div className={l.modalBody}>
-        <p>{lead}</p>
-        <div className={l.ask}>
-          <strong>数</strong>
-          <Stepper label="数" value={n} unit={unit} min={min} onChange={setN} />
-        </div>
-        <button
-          className={s.solid}
-          onClick={() => {
-            onClose();
-            onDone(n);
-          }}
-        >
-          {action}
-        </button>
-      </div>
-    </Modal>
   );
 }

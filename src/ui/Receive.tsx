@@ -7,6 +7,8 @@ import { fiscalYear } from "../core/time";
 import { AssetQuestion, assetKind, type AssetAnswer } from "./AssetAsk";
 import { useWide } from "./device";
 import { confirm, say } from "./dialog";
+import { PlaceField, UnitField } from "./Fields";
+import { MANAGE_HELP } from "./ItemForm";
 import { LabelImage } from "./Labels";
 import { nav, useView } from "./nav";
 import { PageHead } from "./PageHead";
@@ -24,8 +26,12 @@ interface Line {
   label: boolean;
   kucrs: boolean;
   manage: string | null;
-  /** 新しい試薬の KUCRS */
+  /** 新しい品目の KUCRS、単位、中身、場所 */
   needs: boolean;
+  unit: string;
+  inner: string;
+  innerUnit: string;
+  place: string;
   asset: AssetAnswer;
 }
 
@@ -46,7 +52,7 @@ export function Receive() {
     const linked = stock.items.get(String(x.row.cells["品目ID"] ?? ""));
     const model = String(x.row.cells["型番"] ?? "");
     const same = linked ?? [...stock.items.values()].find((i) => model && i.model === model);
-    return { got: x.count, amount: comma(x.amount), rest: null, inspected: false, label: true, kucrs: false, manage: same ? `item:${same.id}` : null, needs: true, asset: null };
+    return { got: x.count, amount: comma(x.amount), rest: null, inspected: false, label: true, kucrs: false, manage: same ? `item:${same.id}` : null, needs: true, unit: String(x.row.cells["単位"] ?? ""), inner: "", innerUnit: "", place: "", asset: null };
   }
   const waiting = book.spends.filter((x) => isOrdered(x) || ids?.includes(x.id));
   const groups = [...Map.groupBy(waiting, (x) => `${x.vendor}/${x.date}`).values()];
@@ -77,7 +83,12 @@ export function Receive() {
       if (amount === null) e[`${x.id}/amount`] = "金額を数字で入れてください。";
       const kind = n.manage === "なし" ? assetKind({ price: unitPrice(x), name: x.name, item: x.item }, n.asset) : null;
       if (kind === undefined) e[`${x.id}/asset`] = "どちらかを選んでください。";
-      const manage: Manage = n.manage?.startsWith("item:") ? { to: "item", id: n.manage.slice(5) } : n.manage === "試薬" || n.manage === "消耗品" ? { to: "new", kind: n.manage, kucrs: n.manage === "試薬" && n.needs } : { to: "none" };
+      const fresh = n.manage === "試薬" || n.manage === "消耗品";
+      const inner = n.inner.trim() ? Number(n.inner.normalize("NFKC")) : null;
+      if (fresh && !n.unit.trim()) e[`${x.id}/unit`] = "単位を選んでください。";
+      if (fresh && inner !== null && !(Number.isInteger(inner) && inner > 0 && inner < 1e6)) e[`${x.id}/inner`] = "1以上の数を入れてください。";
+      if (fresh && (inner === null) !== !n.innerUnit.trim()) e[`${x.id}/${inner === null ? "inner" : "innerUnit"}`] = inner === null ? "中身の数を入れてください。" : "中身の単位を選んでください。";
+      const manage: Manage = n.manage?.startsWith("item:") ? { to: "item", id: n.manage.slice(5) } : n.manage === "試薬" || n.manage === "消耗品" ? { to: "new", kind: n.manage, kucrs: n.manage === "試薬" && n.needs, unit: n.unit.trim(), inner, innerUnit: n.innerUnit.trim(), place: n.place } : { to: "none" };
       return { spend: x, got: n.got, amount: amount ?? 0, rest: n.got < x.count ? n.rest : null, inspected: n.inspected, label: n.label, kucrs: n.kucrs, manage, asset: kind ?? null };
     });
     setErrors(e);
@@ -111,7 +122,7 @@ export function Receive() {
     if (!reagents.length) return void nav.back();
     if (await engine.sent(op)) return void (print ? nav.replace({ page: "labels", ids: reagents, auto: true }) : nav.back());
     say("まだ送れていません。つながったあとに番号が付き、ラベルを作れます");
-    void nav.replace({ page: "reagents" });
+    void nav.replace({ page: "supplies" });
   };
 
   const card = (x: Spend) => {
@@ -162,11 +173,22 @@ export function Receive() {
             {!linked && (
               <Choice
                 label="この品の管理"
-                options={[...(item ? [{ value: `item:${item.id}`, label: `「${item.name}」に足す` }] : []), { value: "試薬", label: "試薬として管理する" }, { value: "消耗品", label: "消耗品として管理する" }, { value: "なし", label: "管理しない" }]}
+                options={[...(item ? [{ value: `item:${item.id}`, label: `「${item.name}」に足す` }] : []), { value: "試薬", label: "1本ずつ管理する" }, { value: "消耗品", label: "数だけ管理する" }, { value: "なし", label: "管理しない" }]}
                 value={n.manage}
                 onChange={(manage) => set(x.id, { manage })}
                 error={errors[`${x.id}/manage`]}
               />
+            )}
+            {(n.manage === "試薬" || n.manage === "消耗品") && (
+              <>
+                <p className={s.sub}>{MANAGE_HELP[n.manage]}</p>
+                <div className={l.fields}>
+                  <UnitField label="数える単位" value={n.unit} onChange={(v) => set(x.id, { unit: v })} error={errors[`${x.id}/unit`]} />
+                  <TextField label={`1${n.unit || "つ"}に入っている数（なければ空）`} money value={n.inner} onChange={(inner) => set(x.id, { inner })} error={errors[`${x.id}/inner`]} />
+                  <UnitField inner label="中身の単位" value={n.innerUnit} onChange={(innerUnit) => set(x.id, { innerUnit })} error={errors[`${x.id}/innerUnit`]} />
+                  <PlaceField label="いつもの保管場所" value={n.place} onChange={(place) => set(x.id, { place })} />
+                </div>
+              </>
             )}
             {n.manage === "試薬" && (
               <Choice
@@ -253,7 +275,7 @@ export function Receive() {
               支出を記録
             </button>
             <button className={s.line} onClick={() => void nav.replace({ page: "own" })}>
-              手元の試薬を登録
+              手元の品を登録
             </button>
           </div>
         </section>
@@ -285,7 +307,7 @@ export function Receive() {
                   }}
                 />
               )}
-              <p className={s.sub}>{labels ? "同じ品が2つ届いたときは、1つごとに番号とラベルを作ります。番号は、登録したときに決まります。" : "試薬のほかは、ラベルを作りません。"}</p>
+              <p className={s.sub}>{labels ? "同じ品が2つ届いたときは、1つごとに番号とラベルを作ります。番号は、登録したときに決まります。" : "1本ずつ管理する品だけ、ラベルを作ります。"}</p>
             </aside>
           )}
           {!wide && buttons}

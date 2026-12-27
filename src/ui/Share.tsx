@@ -47,7 +47,7 @@ export function ShareSection() {
     const address = mail.normalize("NFKC").trim();
     if (!MAIL.test(address)) return setError("メールアドレスを確かめてください。");
     const ok = await confirm({
-      title: "試薬の台帳を共有しますか",
+      title: "消耗品の台帳を共有しますか",
       body: `${address}\n「試薬と消耗品」の台帳だけを、編集できる人として共有します。単価、業者、注文日、メモも見えます。研究費、支出、備品は見えません。\nGoogle から相手に、使い始めるためのリンクが入ったメールが届きます。`,
       action: "共有する",
     });
@@ -64,7 +64,7 @@ export function ShareSection() {
   const copy = () => navigator.clipboard.writeText(linkOf(files.stock)).then(() => say("リンクをコピーしました"), () => say(linkOf(files.stock)));
   return (
     <section className={s.section}>
-      <h2>試薬の共有</h2>
+      <h2>消耗品の共有</h2>
       <MyName />
       {leak.length > 0 && (
         <p role="alert" className={s.warn}>
@@ -77,7 +77,7 @@ export function ShareSection() {
         <p className={s.sub}>{error || "確かめています。"}</p>
       ) : !stock.mine ? (
         <div className={s.row}>
-          <span>試薬の台帳</span>
+          <span>消耗品の台帳</span>
           <span className={s.value}>{stock.owner || "ほかの人"} から共有されています</span>
         </div>
       ) : (
@@ -108,7 +108,7 @@ export function ShareSection() {
             )}
             <div className={s.actions}>
               <button className={s.solid} disabled={busy || !mail.trim()}>
-                試薬の台帳を共有する
+                消耗品の台帳を共有する
               </button>
               {stock.people.length > 0 && (
                 <button type="button" className={s.text} onClick={() => void copy()}>
@@ -172,10 +172,10 @@ export function JoinPanel() {
   const waiting = ops.length > 0;
   return (
     <section className={s.card}>
-      <h2>共有された試薬の台帳を使う</h2>
+      <h2>共有された消耗品の台帳を使う</h2>
       <p>
         {account} で、共有された「試薬と消耗品」の台帳を使います。研究費と備品の台帳は、あなたの Google ドライブに別に作り、相手には見えません。
-        {link && "いままでの試薬の台帳は、Google ドライブに残ります。"}
+        {link && "いままでの消耗品の台帳は、Google ドライブに残ります。"}
       </p>
       {!invite!.open && <p>次の画面で「ラボ台帳 試薬と消耗品」を選んでください。出てこなければ、共有されたアカウントでつないでいるかを確かめてください。</p>}
       {error && (
