@@ -8,7 +8,7 @@ import { plain, store } from "../core/store";
 import { Engine, type Snapshot } from "../core/sync/engine";
 import { isIPhone, isWide } from "./device";
 import { dialogOpen } from "./dialog";
-import { checkMaster, hasLock, isShared, isUnlocked, showScreen, unlocked } from "./lock";
+import { checkMaster, hasLock, isUnlocked, showScreen, unlocked } from "./lock";
 import { nav } from "./nav";
 
 // ---- トークン。メモリーだけに持つ ----
@@ -190,7 +190,7 @@ export async function start(returned: Exclude<ReturnResult, { kind: "popup" }>, 
     if (document.visibilityState !== "visible") return;
     if (token && !live()) emit(); // 期限が切れたことを画面に出す
     if (!hasToken()) return void reconnect(false);
-    if (!isWide() && !isShared()) return;
+    if (!isWide()) return;
     const both = Date.now() - fundsAt >= FUNDS_EVERY_MS;
     if (both) fundsAt = Date.now();
     void engine.sync(both ? undefined : ["stock"]);

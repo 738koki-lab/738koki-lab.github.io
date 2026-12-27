@@ -176,7 +176,9 @@ export const ordersOf = (book: Book, item: Item): Spend[] =>
 /** 試薬と消耗品の台帳から分かる、前回の注文。共有している人は、ほかの人の支出を見られないので、これで補う */
 export function lastKnown(stock: Stock, item: Item): { date: string; vendor: string; count: number } | null {
   const placed = stock.requests.filter((r) => r.item === item.id && r.state === "発注済み" && r.orderedOn).map((r) => ({ date: r.orderedOn!, vendor: item.vendor, count: r.count }));
-  const bought = [...Map.groupBy(stock.reagents.filter((r) => r.item === item.id && r.ordered), (r) => r.ordered!)].map(([date, list]) => ({ date, vendor: list[0]!.vendor || item.vendor, count: list.length }));
+  const days = new Map<string, Reagent[]>();
+  for (const r of stock.reagents) if (r.item === item.id && r.ordered) days.set(r.ordered, [...(days.get(r.ordered) ?? []), r]);
+  const bought = [...days].map(([date, list]) => ({ date, vendor: list[0]!.vendor || item.vendor, count: list.length }));
   return [...placed, ...bought].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
 }
 export const lastCount = (book: Book, stock: Stock, item: Item): number | null => ordersOf(book, item)[0]?.count ?? lastKnown(stock, item)?.count ?? null;
@@ -423,7 +425,7 @@ export interface Notice {
   at: string;
   request: Request;
 }
-const NOTICE_DAYS = 14;
+export const NOTICE_DAYS = 14;
 /** まだ確かめていない依頼（自分が出したものを除く）と、発注（自分のものも含む）。新しい順。
  *  オフラインの端末の記録はあとから届くので、確かめた日時でなく、確かめたお知らせの番号で見分ける */
 export function noticesOf(c: Pick<Context, "stock" | "who" | "today">, seen: string, account = ""): Notice[] {
@@ -445,11 +447,14 @@ export function seenAfter(c: Pick<Context, "stock" | "today">, seen: string, lis
 }
 
 // ---- 名前 ----
-/** 試薬と消耗品の台帳の「設定」に置く。アカウントごとの名前と、共用の端末で選ぶ名前 */
+/** 試薬と消耗品の台帳の「設定」に置く。アカウントごとの名前など */
 export const NAME_KEY = "名前:";
 export const SEEN_KEY = "確かめたお知らせ:";
-export const STUDENTS_KEY = "共用の名前";
-export const splitNames = (v: string) => [...new Set(v.split("\n").map((n) => n.trim()).filter(Boolean))];
+/** 学生用の画面の鍵と、受け口のアドレス、依頼を知らせるメールアドレス（改行区切り） */
+export const STUDENT_KEY = "学生用の鍵";
+export const DOOR_KEY = "学生用の受け口";
+export const MAIL_KEY = "知らせるメール";
+export const splitLines = (v: string) => [...new Set(v.split("\n").map((n) => n.trim()).filter(Boolean))];
 
 // ---- やること ----
 export function stockTodos(stock: Stock): { name: string; detail: string; count: number } | null {

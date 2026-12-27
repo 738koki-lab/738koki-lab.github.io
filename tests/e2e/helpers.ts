@@ -60,7 +60,7 @@ export const test = base.extend<{ problems: string[]; google: Google }>({
           if (m.type() === "error" || m.type() === "warning") problems.push(m.text());
         });
         page.on("request", (r) => {
-          if (!/^(http:\/\/localhost:4173|blob:|data:|https:\/\/(accounts\.google|(www|sheets)\.googleapis)\.com\/)/.test(r.url()))
+          if (!/^(http:\/\/localhost:4173|blob:|data:|https:\/\/(accounts\.google|script\.google|(www|sheets)\.googleapis)\.com\/)/.test(r.url()))
             problems.push(`外部への通信: ${r.url()}`);
         });
       };

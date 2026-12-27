@@ -15,6 +15,7 @@ const STATE_KEY = "oauth-state";
 const OPEN_KEY = "open";
 /** 共有のリンクから開いた、試薬の台帳の ID。使い始めるか、やめるまで残す */
 const JOIN_KEY = "join";
+const LAB_KEY = "lab";
 const POPUP_TIMEOUT_MS = 5 * 60_000;
 /** 期限ぎりぎりのトークンで通信を始めないための余裕 */
 const EXPIRY_MARGIN_MS = 60_000;
@@ -99,6 +100,9 @@ export function consumeReturn(): ReturnResult {
   if (scanned) sessionStorage.setItem(OPEN_KEY, scanned.toUpperCase());
   const joining = /^#join=([\w-]{5,100})$/.exec(location.hash)?.[1];
   if (joining) sessionStorage.setItem(JOIN_KEY, joining);
+  // 学生用の「はじめの QR」
+  const lab = /^#lab=([\w-]{20,200})\.([\w-]{16,64})$/.exec(location.hash);
+  if (lab) sessionStorage.setItem(LAB_KEY, `${lab[1]}.${lab[2]}`);
   if (location.hash) history.replaceState(history.state, "", location.pathname);
   const expected = sessionStorage.getItem(STATE_KEY);
   if (!response) return { kind: "none" };
@@ -180,5 +184,11 @@ export function takeOpened(): string | null {
 }
 /** 開けなかった番号を、Google から戻ったあとに試すために残す */
 export const keepOpened = (number: string) => sessionStorage.setItem(OPEN_KEY, number);
+/** この画面で「はじめの QR」を開いていれば、その中身 */
+export function labLink(): { id: string; key: string } | null {
+  const [id, key] = (sessionStorage.getItem(LAB_KEY) ?? "").split(".");
+  return id && key ? { id, key } : null;
+}
+export const forgetLab = () => sessionStorage.removeItem(LAB_KEY);
 export const joining = () => sessionStorage.getItem(JOIN_KEY);
 export const stopJoining = () => sessionStorage.removeItem(JOIN_KEY);

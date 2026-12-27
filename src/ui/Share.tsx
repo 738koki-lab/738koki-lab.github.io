@@ -3,11 +3,10 @@ import { useEffect, useState } from "react";
 import { config } from "../config";
 import type { Sharing } from "../core/google/drive";
 import { ApiError } from "../core/google/http";
-import { MAIL, NAME_KEY, splitNames, STUDENTS_KEY } from "../core/stock";
+import { MAIL, NAME_KEY } from "../core/stock";
 import { confirm, say } from "./dialog";
-import { setShared } from "./lock";
 import { API_MESSAGES, AUTH_MESSAGES } from "./messages";
-import { students, TextField, useBook } from "./parts";
+import { TextField } from "./parts";
 import { connect, drive, engine, useConnection, useEngine } from "./services";
 import s from "./ui.module.css";
 
@@ -117,7 +116,7 @@ export function ShareSection() {
                 </button>
               )}
             </div>
-            <p className={s.sub}>共同で運営する人と、共用の端末のアカウントを、ここで足します。</p>
+            <p className={s.sub}>共同で運営する人を、ここで足します。学生は足さず、下の「学生の記録とメール」を使います。</p>
           </form>
         </>
       )}
@@ -163,69 +162,6 @@ function MyName() {
         </button>
       </div>
     </form>
-  );
-}
-
-export const addStudent = async (typed: string): Promise<string> => {
-  const name = typed.replace(/\s+/g, " ").trim().slice(0, 30);
-  if (name && !students().includes(name)) await engine.saveSetting("stock", STUDENTS_KEY, [...students(), name].join("\n"), `共用の端末に「${name}」を足す`);
-  return name;
-};
-/** 共用の端末で選ぶ名前と、この端末を共用にする操作 */
-export function SharedSection() {
-  useEngine();
-  const book = useBook();
-  const [typed, setTyped] = useState("");
-  const names = students();
-  const remove = async (name: string) => {
-    if (await confirm({ title: `「${name}」を外しますか`, body: "共用の端末で選べなくなります。これまでの記録の名前は残ります。", action: "外す" }))
-      await engine.saveSetting("stock", STUDENTS_KEY, splitNames(names.filter((n) => n !== name).join("\n")).join("\n"), `共用の端末から「${name}」を外す`);
-  };
-  const start = async () => {
-    const ok = await confirm({
-      title: "この端末を共用にしますか",
-      body: "ロックせず、開封、使い切り、取り出し、再発注の依頼だけを記録する画面になります。元に戻すには、このアカウントのマスターパスワードが要ります。",
-      action: "共用にする",
-    });
-    if (ok) await setShared(true);
-  };
-  return (
-    <section className={s.section}>
-      <h2>共用の端末</h2>
-      {names.map((n) => (
-        <div key={n} className={s.row}>
-          <span>{n}</span>
-          <button className={s.text} aria-label={`${n}を外す`} onClick={() => void remove(n)}>
-            外す
-          </button>
-        </div>
-      ))}
-      <form
-        className={s.edit}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void addStudent(typed).then(() => setTyped(""));
-        }}
-      >
-        <TextField label="記録する人の名前を足す" value={typed} onChange={setTyped} />
-        <div className={s.actions}>
-          <button className={s.line} disabled={!typed.trim()}>
-            足す
-          </button>
-        </div>
-        <p className={s.sub}>共用の端末では、記録するときに、ここから名前を選びます。</p>
-      </form>
-      <div className={s.row}>
-        <span>この端末</span>
-        {book.funds.length || book.spends.length ? (
-          <span className={s.value}>研究費の記録があるアカウントでは、共用にできません</span>
-        ) : (
-          <button className={s.line} onClick={() => void start()}>
-            共用の端末にする
-          </button>
-        )}
-      </div>
-    </section>
   );
 }
 

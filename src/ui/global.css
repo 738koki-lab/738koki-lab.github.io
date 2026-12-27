@@ -48,6 +48,9 @@ a { color: inherit; }
   #print { display: block; }
   #print img { display: block; width: 62mm; height: 28.95mm; image-rendering: pixelated; break-after: page; }
   #print img:last-child { break-after: auto; }
+  @page poster { size: A5 portrait; margin: 0; }
+  #print[data-paper="A5"] { page: poster; }
+  #print[data-paper="A5"] img { width: 148mm; height: 209mm; image-rendering: auto; }
 }
 @media (max-width: 899.9px) { body { font-size: 15px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }

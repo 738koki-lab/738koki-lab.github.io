@@ -19,7 +19,7 @@ export interface Sheet {
 
 /** 空白で区切る。名前の後に ! を付けると必須。_ は空白に直す */
 const cols = (type: ColumnType, names: string): Column[] =>
-  names.split(/\s+/).filter(Boolean).map((n) => ({ name: n.replace(/!$/, "").replaceAll("_", " "), type, required: n.endsWith("!") }));
+  names.split(/\s+/).filter(Boolean).map((n) => ({ name: n.replace(/!$/, "").replace(/_/g, " "), type, required: n.endsWith("!") }));
 const t = (names: string) => cols("text", names);
 const d = (names: string) => cols("date", names);
 const i = (names: string) => cols("int", names);

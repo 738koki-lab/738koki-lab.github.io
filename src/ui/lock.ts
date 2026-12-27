@@ -44,16 +44,6 @@ let done: (() => void) | null = null;
 let raw: ArrayBuffer | null = null;
 export const isUnlocked = () => !!key;
 export const lockMinutes = () => record!.minutes;
-/** 共用の端末。ロックせず、記録だけの画面を出す */
-export const isShared = () => record?.minutes === Infinity;
-export async function setShared(on: boolean): Promise<void> {
-  await setLockMinutes(on ? Infinity : DEFAULT_MINUTES);
-  touchedAt = Date.now(); // パスワードを確かめた直後なので、もう一度は求めない
-  await save();
-  channel.postMessage("key"); // ほかの画面も開き直す
-  location.reload();
-}
-export const checkPassword = async (password: string): Promise<boolean> => !!(await openLock((await plain.get("lock"))!, password));
 
 export async function hasLock(): Promise<boolean> {
   record = (await plain.get("lock").catch(() => undefined)) ?? null;

@@ -50,13 +50,13 @@ export function updateRow(sheetId: number, row: number, cells: Map<number, CellD
   const columns = [...cells.keys()].sort((a, b) => a - b);
   const groups: number[][] = [];
   for (const c of columns) {
-    const last = groups.at(-1);
-    if (last && last.at(-1) === c - 1) last.push(c);
+    const last = groups[groups.length - 1];
+    if (last && last[last.length - 1] === c - 1) last.push(c);
     else groups.push([c]);
   }
   return groups.map((g) => ({
     updateCells: {
-      range: { sheetId, startRowIndex: row, endRowIndex: row + 1, startColumnIndex: g[0], endColumnIndex: g.at(-1)! + 1 },
+      range: { sheetId, startRowIndex: row, endRowIndex: row + 1, startColumnIndex: g[0], endColumnIndex: g[g.length - 1]! + 1 },
       rows: [{ values: g.map((c) => cells.get(c)!) }],
       fields: "userEnteredValue",
     },

@@ -27,6 +27,13 @@ interface Plain {
   passkey: PasskeyRecord;
   session: Session;
   halted: boolean;
+  /** 学生の端末だけにある。受け口の ID と鍵、記録に残す名前 */
+  student: StudentLink;
+}
+export interface StudentLink {
+  id: string;
+  key: string;
+  name: string;
 }
 type SealedOp = { id: string; box: Box };
 export class StorageError extends Error {}

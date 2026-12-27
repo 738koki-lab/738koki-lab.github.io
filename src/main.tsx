@@ -1,8 +1,10 @@
 import { createRoot } from "react-dom/client";
-import { consumeReturn } from "./core/google/oauth";
+import { consumeReturn, joining } from "./core/google/oauth";
 import { App } from "./ui/App";
 import { LockGate } from "./ui/LockScreen";
 import { start } from "./ui/services";
+import { findStudent } from "./student/link";
+import { Student } from "./student/Student";
 import { startUpdates } from "./ui/update";
 import "./ui/global.css";
 
@@ -16,7 +18,11 @@ if (window.top === window.self) {
   } else {
     startUpdates();
     const app = createRoot(root);
-    app.render(<LockGate />);
-    void start(returned, () => app.render(<LockGate app={<App />} />));
+    // 学生の端末では、台帳にもドライブにも触れない別の画面を出す
+    void findStudent(returned.kind === "none" && !joining()).then((student) => {
+      if (student) return app.render(<Student link={student} />);
+      app.render(<LockGate />);
+      return start(returned, () => app.render(<LockGate app={<App />} />));
+    });
   }
 }

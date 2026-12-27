@@ -76,6 +76,7 @@ function Connect({ error }: { error: string }) {
       <button className={`${s.solid} ${s.big}`} onClick={() => void connect(true)}>
         Google ドライブにつなぐ
       </button>
+      {!joining() && <p className={s.sub}>学生の方は、つながずに、実験室にある「はじめの QR」をカメラで読んでください。</p>}
     </>
   );
 }

@@ -39,6 +39,7 @@ export function StockTabs({ page }: { page: "reagents" | "supplies" }) {
     </div>
   );
 }
+export const stateClass = l.reagentState;
 export const StateMark = ({ r }: { r: Reagent }) => (
   <span className={l.reagentState} data-state={reagentState(r)}>
     <i aria-hidden="true" />
@@ -399,7 +400,7 @@ function Detail({ r }: { r: Reagent }) {
     </>
   );
 }
-export const Danger = ({ item }: { item: Item }) => (
+export const Danger = ({ item }: { item: Pick<Item, "hazards" | "sds"> }) => (
   <div className={l.danger}>
     <span>有害性あり（{item.hazards.join("、")}）</span>
     {item.sds && (

@@ -13,7 +13,10 @@ const STALL_MS = 2000;
 const NOT_OURS = "ラボ台帳のラベルではありません";
 const STOPPED = "カメラが止まりました。写真を撮って読み取ってください";
 
-export function Scan() {
+/** 学生の画面では、番号の開き方と閉じ方だけを替える */
+export function Scan({ onNumber = (n) => void openNumber(n), onClose = () => void nav.back() }: { onNumber?: (number: string) => void; onClose?: () => void }) {
+  const send = useRef(onNumber);
+  send.current = onNumber;
   const video = useRef<HTMLVideoElement>(null);
   const [message, setMessage] = useState("");
   const [typing, setTyping] = useState(false);
@@ -61,7 +64,7 @@ export function Scan() {
             gone = true;
             stop();
             navigator.vibrate?.(60);
-            void openNumber(number);
+            send.current(number);
           })
           .catch(() => {})
           .finally(() => (busy = false));
@@ -100,7 +103,7 @@ export function Scan() {
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const text = decodeQR(ctx.getImageData(0, 0, canvas.width, canvas.height), { effort: Infinity, timeLimit: 3000 });
       const number = parseScanned(text, config.appOrigin);
-      if (number) void openNumber(number);
+      if (number) onNumber(number);
       else setMessage(NOT_OURS);
     } catch {
       setMessage("QR コードが見つかりませんでした。ラベルに近づけて、もう一度撮ってください");
@@ -112,7 +115,7 @@ export function Scan() {
       <video ref={video} muted playsInline autoPlay aria-label="カメラの映像" />
       <header className={s.scanHead}>
         <h1>ラベルを読み取る</h1>
-        <button className={s.round} aria-label="閉じる" onClick={() => void nav.back()}>
+        <button className={s.round} aria-label="閉じる" onClick={onClose}>
           <Icon name="close" size={24} />
         </button>
       </header>
@@ -126,7 +129,7 @@ export function Scan() {
               e.preventDefault();
               const typed = String(new FormData(e.currentTarget).get("number") ?? "");
               const number = parseTyped(typed, fiscalYear(dateJst(Date.now())));
-              if (number) void openNumber(number);
+              if (number) onNumber(number);
               else setMessage("番号の形が違います。例：51、R26-0051、C-0007");
             }}
           >

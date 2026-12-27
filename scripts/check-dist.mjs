@@ -19,6 +19,8 @@ const ALLOWED_HOSTS = [
   "www.googleapis.com",
   "sheets.googleapis.com",
   "accounts.google.com",
+  "script.google.com", // 学生用の受け口（D-32）
+  "script.googleusercontent.com", // 受け口の返事が回ってくる先
   "docs.google.com", // 設定画面から開く台帳
   "myaccount.google.com", // プライバシーポリシーから開く、許可の取り消し
   "github.com", // 設定画面から開く手引き
