@@ -4,6 +4,7 @@ import { type Cells, type Change, type Copy, type Part, type Row } from "./sync/
 import { daysBetween, fiscalYear } from "./time";
 import { ulid } from "./ulid";
 
+/** 台帳の「種類」の値。画面では、試薬を「1本ずつ管理」、消耗品を「数だけ管理」と呼ぶ（D-35） */
 export type ItemKind = "試薬" | "消耗品";
 export interface Item {
   row: Row;
@@ -23,6 +24,17 @@ export interface Item {
   shelf: string;
   low: number | null;
   usual: number | null;
+  /** 1つに入っている数と、その単位。例：1箱に 96 prep */
+  inner: number | null;
+  innerUnit: string;
+  /** いつもの保管場所の ID */
+  place: string;
+}
+export interface Place {
+  row: Row;
+  id: string;
+  name: string;
+  order: number;
 }
 export interface Reagent {
   row: Row;
@@ -41,6 +53,11 @@ export interface Reagent {
   buyer: string;
   openedBy: string;
   finishedBy: string;
+  /** はじめに入っていた数と、残り。中身を数えない品目では null */
+  full: number | null;
+  left: number | null;
+  /** この1本だけの場所。空なら、品目のいつもの場所 */
+  place: string;
 }
 export interface Move {
   row: Row;
@@ -51,6 +68,8 @@ export interface Move {
   reason: string;
   by: string;
   spend: string;
+  /** 中身を使ったときの、その1本の ID */
+  reagent: string;
 }
 export interface Request {
   row: Row;
@@ -76,6 +95,8 @@ export interface Stock {
   /** 新しい順 */
   moves: Move[];
   requests: Request[];
+  /** 並び順のとおり */
+  places: Place[];
 }
 export const WARN_HAZARDS = ["急性毒性", "発がん性", "生殖毒性", "変異原性", "腐食性", "爆発性"];
 export const HAZARDS = [...WARN_HAZARDS, "引火性", "酸化性", "高圧ガス", "感作性", "水生環境有害性", "そのほか"];
@@ -103,13 +124,24 @@ export function readStock(copy: Copy): Stock {
       shelf: text(row, "棚番号"),
       low: maybe<number>(row, "下限"),
       usual: maybe<number>(row, "いつもの数"),
+      inner: maybe<number>(row, "中身の数"),
+      innerUnit: text(row, "中身の単位"),
+      place: text(row, "場所ID"),
     }),
   );
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const moves = liveRows(copy, "消耗品の出入り").map(
+    (row): Move => ({ row, id: row.id, item: text(row, "品目ID"), delta: maybe<number>(row, "増減") ?? 0, at: text(row, "日時"), reason: text(row, "理由"), by: text(row, "記録した人"), spend: text(row, "支出ID"), reagent: text(row, "試薬ID") }),
+  );
+  const used = new Map<string, number>();
+  for (const m of moves) if (m.reagent) used.set(m.reagent, (used.get(m.reagent) ?? 0) + m.delta);
   return {
-    items: new Map(items.map((i) => [i.id, i])),
+    items: byId,
     reagents: liveRows(copy, "試薬")
       .map(
-        (row): Reagent => ({
+        (row): Reagent => {
+          const full = byId.get(text(row, "品目ID"))?.inner == null ? null : (maybe<number>(row, "中身の数") ?? byId.get(text(row, "品目ID"))!.inner);
+          return {
           row,
           id: row.id,
           number: text(row, "管理番号"),
@@ -126,12 +158,15 @@ export function readStock(copy: Copy): Stock {
           buyer: text(row, "買った人"),
           openedBy: text(row, "開封した人"),
           finishedBy: text(row, "使い切った人"),
-        }),
+          full,
+          left: full === null ? null : row.cells["使い切り日"] ? 0 : Math.max(0, full + (used.get(row.id) ?? 0)),
+          place: text(row, "場所ID"),
+          };
+        },
       )
       .sort((a, b) => (a.number && b.number ? b.number.localeCompare(a.number, "en", { numeric: true }) : Number(!!a.number) - Number(!!b.number)) || b.id.localeCompare(a.id)),
-    moves: liveRows(copy, "消耗品の出入り")
-      .map((row): Move => ({ row, id: row.id, item: text(row, "品目ID"), delta: maybe<number>(row, "増減") ?? 0, at: text(row, "日時"), reason: text(row, "理由"), by: text(row, "記録した人"), spend: text(row, "支出ID") }))
-      .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)),
+    moves: moves.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)),
+    places: liveRows(copy, "保管場所").map((row): Place => ({ row, id: row.id, name: text(row, "名前"), order: maybe<number>(row, "並び順") ?? 0 })).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)),
     requests: liveRows(copy, "再発注の依頼")
       .map(
         (row): Request => ({
@@ -165,8 +200,30 @@ export function kucrsMissing(r: Reagent, stock: Stock): ("入庫" | "使い切�
 }
 export const unopenedOf = (stock: Stock, item: string) => stock.reagents.filter((r) => r.item === item && reagentState(r) === "未開封").length;
 
-// ---- 消耗品 ----
-export const onHand = (stock: Stock, item: string) => stock.moves.filter((m) => m.item === item).reduce((a, m) => a + m.delta, 0);
+// ---- 在庫 ----
+/** 数だけ管理する品目の在庫 */
+export const onHand = (stock: Stock, item: string) => stock.moves.filter((m) => m.item === item && !m.reagent).reduce((a, m) => a + m.delta, 0);
+/** 1本ずつ管理する品目の、使い切っていないもの。開封中、番号の順 */
+export const piecesOf = (stock: Stock, item: string) =>
+  stock.reagents.filter((r) => r.item === item && !r.finished).sort((a, b) => Number(!!b.opened) - Number(!!a.opened) || a.number.localeCompare(b.number, "en", { numeric: true }));
+/** 下限と比べる数。中身を数える品目では、残りの合計（例 184 prep） */
+export function stockLeft(stock: Stock, item: Item): number {
+  if (item.kind === "消耗品") return onHand(stock, item.id);
+  const list = piecesOf(stock, item.id);
+  return item.inner === null ? list.length : list.reduce((a, r) => a + (r.left ?? 0), 0);
+}
+/** 下限と比べる数の単位 */
+export const leftUnit = (item: Item) => (item.kind === "試薬" && item.inner !== null ? item.innerUnit : item.unit);
+/** 数と単位。prep のような英字の単位は、数との間を空ける */
+export const withUnit = (n: number, unit: string) => `${n.toLocaleString("en-US")}${/^[A-Za-zµμ]/.test(unit) ? " " : ""}${unit}`;
+/** 例 1箱 96 prep */
+export const innerText = (item: Pick<Item, "inner" | "innerUnit" | "unit">) => (item.inner === null ? "" : `1${item.unit}に ${withUnit(item.inner, item.innerUnit)}`);
+export const placeName = (stock: Stock, id: string) => stock.places.find((p) => p.id === id)?.name ?? "";
+/** その1本の場所。決めていなければ、品目のいつもの場所 */
+export const placeOf = (stock: Stock, r: Reagent) => placeName(stock, r.place) || placeName(stock, stock.items.get(r.item)?.place ?? "");
+export const itemPlaces = (stock: Stock, item: Item) => (item.kind === "消耗品" ? [placeName(stock, item.place)] : [...new Set(piecesOf(stock, item.id).map((r) => placeOf(stock, r)))].concat(piecesOf(stock, item.id).length ? [] : [placeName(stock, item.place)])).filter(Boolean);
+export const UNITS = ["箱", "袋", "本", "個", "瓶", "缶", "パック", "セット", "キット", "巻", "枚", "式"];
+export const INNER_UNITS = ["prep", "回", "本", "個", "枚", "セット", "袋", "パック", "巻", "mL", "µL", "g"];
 export const isLow = (item: Item, count: number) => item.low !== null && count < item.low;
 
 // ---- 注文と依頼 ----
@@ -183,8 +240,8 @@ export function lastKnown(stock: Stock, item: Item): { date: string; vendor: str
 }
 export const lastCount = (book: Book, stock: Stock, item: Item): number | null => ordersOf(book, item)[0]?.count ?? lastKnown(stock, item)?.count ?? null;
 export const openRequest = (stock: Stock, item: string) => stock.requests.find((r) => r.item === item && r.state === "依頼中");
-/** 再発注する数の初期値 */
-export const orderCount = (item: Pick<Item, "usual" | "low">, lastCount: number | null) => item.usual ?? lastCount ?? (item.low || 1);
+/** 再発注する数の初期値。下限が中身の数（prep など）のときは、箱の数には使わない */
+export const orderCount = (item: Pick<Item, "usual" | "low"> & { kind?: ItemKind; inner?: number | null }, lastCount: number | null) => item.usual ?? lastCount ?? ((item.kind === "試薬" && item.inner != null ? 1 : item.low) || 1);
 /** 下限からの依頼の数。出さないときは null */
 export function autoRequest(s: { left: number; low: number | null; requested: boolean; ordered: boolean; usual: number | null; last: number | null }): number | null {
   if (s.low === null || s.left >= s.low || s.requested || s.ordered) return null;
@@ -226,11 +283,31 @@ export const dropOrder = (c: Pick<Context, "stock">, spend: string): Change[] =>
 /** 在庫の増減。減るときは、下限を下回っていたら出す依頼を、条件付きで添える */
 export function moveStock(c: Context, item: Item, delta: number, reason: "取り出した" | "届いた" | "数え直した", spend = ""): Change[] {
   const move = addRow("消耗品の出入り", ulid(c.now), { 品目ID: item.id, 増減: delta, 日時: c.at, 理由: reason, 記録した人: c.who, 支出ID: spend });
-  if (item.low === null || delta >= 0) return [move];
-  const orders = ordersOf(c.book, item);
-  if (orders.some(isOrdered) || openOrder(c, item.id)) return [move];
+  return delta < 0 ? [move, ...askIfLow(c, item)] : [move];
+}
+/** 下限を決めた品目が減るときに添える依頼。書くときに下限を下回っていなければ、足さない */
+function askIfLow(c: Context, item: Item): Change[] {
+  if (item.low === null || ordersOf(c.book, item).some(isOrdered) || openOrder(c, item.id)) return [];
   const request = requestRow(c, item.id, orderCount(item, lastCount(c.book, c.stock, item)), "下限");
-  return [move, { ...(request as Extract<Change, { type: "add" }>), unlessStocked: item.id }];
+  return [{ ...(request as Extract<Change, { type: "add" }>), unlessStocked: item.id }];
+}
+const editReagent = (r: Reagent, set: Cells): Change[] => [editRow("試薬", r.row, set) ?? []].flat();
+export const openReagent = (c: Context, r: Reagent): Change[] => editReagent(r, { 開封日: c.today, 開封した人: c.who });
+export function finishReagent(c: Context, r: Reagent, scrapped = false): Change[] {
+  const item = c.stock.items.get(r.item);
+  return [...editReagent(r, { 使い切り日: c.today, 終わり方: scrapped ? "廃棄" : "使い切り", 使い切った人: c.who }), ...(item ? askIfLow(c, item) : [])];
+}
+/** 1本の中身の残りを変える。はじめて使うなら開封、なくなれば使い切りも、一緒に記録する */
+export function setLeft(c: Context, r: Reagent, left: number, reason: "使った" | "数え直した"): Change[] {
+  const item = c.stock.items.get(r.item);
+  if (!item || r.left === null || left < 0 || left === r.left) return [];
+  const down = left < r.left;
+  const set: Cells = { ...(down && !r.opened ? { 開封日: c.today, 開封した人: c.who } : {}), ...(left === 0 ? { 使い切り日: c.today, 終わり方: "使い切り", 使い切った人: c.who } : {}) };
+  // 重なった記録で合計が負になっていても、数え直した数にそろえる
+  const now = (r.full ?? 0) + c.stock.moves.filter((m) => m.reagent === r.id).reduce((a, m) => a + m.delta, 0);
+  const delta = reason === "使った" ? left - r.left : left - now;
+  const move = addRow("消耗品の出入り", ulid(c.now), { 品目ID: item.id, 試薬ID: r.id, 増減: delta, 日時: c.at, 理由: reason, 記録した人: c.who });
+  return [...(Object.keys(set).length ? editReagent(r, set) : []), move, ...(down ? askIfLow(c, item) : [])];
 }
 /** 今回の金額の見込み。税込 */
 export function estimate(item: Item, orders: Spend[], count: number): number | null {
@@ -249,7 +326,7 @@ export function requestReason(r: Request, item: Item, c: Pick<Context, "stock" |
     const left = unopenedOf(c.stock, item.id);
     return `${when} に${r.number ? ` ${r.number} を` : ""}使い切り。${left ? `未開封が ${left}${item.unit}あります` : "未開封はありません"}。`;
   }
-  if (r.cause === "下限") return `残り${onHand(c.stock, item.id)}${item.unit}で、下限の${item.low ?? 0}${item.unit}を下回りました。`;
+  if (r.cause === "下限") return `残り${withUnit(stockLeft(c.stock, item), leftUnit(item))}で、下限の${withUnit(item.low ?? 0, leftUnit(item))}を下回りました。`;
   return `${when} に依頼しました。`;
 }
 
@@ -297,7 +374,7 @@ export function placeOrder(c: Context, vendor: string, lines: OrderLine[]): Part
 }
 
 // ---- 届いた品 ----
-export type Manage = { to: "item"; id: string } | { to: "new"; kind: ItemKind; kucrs: boolean } | { to: "none" };
+export type Manage = { to: "item"; id: string } | { to: "new"; kind: ItemKind; kucrs: boolean; unit: string; inner: number | null; innerUnit: string; place: string } | { to: "none" };
 export interface Arrival {
   spend: Spend;
   got: number;
@@ -326,11 +403,12 @@ export function receive(c: Context, lines: Arrival[], delivered: string, year: n
     let itemId = a.manage.to === "item" ? a.manage.id : "";
     let kind: ItemKind | null = a.manage.to === "item" ? (c.stock.items.get(itemId)?.kind ?? null) : a.manage.to === "new" ? a.manage.kind : null;
     let kucrs = a.manage.to === "item" ? !!c.stock.items.get(itemId)?.kucrs : a.manage.to === "new" && a.manage.kucrs;
+    const inner = a.manage.to === "item" ? (c.stock.items.get(itemId)?.inner ?? null) : a.manage.to === "new" ? a.manage.inner : null;
     const day = s.delivered ?? delivered;
     if (a.manage.to === "new") {
       itemId = ulid(c.now);
       stock.push(
-        addRow("品目", itemId, { 種類: a.manage.kind, 品名: s.name, メーカー: cell("メーカー"), 型番: cell("型番"), 単位: cell("単位") || "個", 業者: s.vendor, 単価: s.price, KUCRS: kucrs ? "要る" : "要らない" }, a.manage.kind === "消耗品" ? { kind: "shelf", year: 0 } : undefined),
+        addRow("品目", itemId, { 種類: a.manage.kind, 品名: s.name, メーカー: cell("メーカー"), 型番: cell("型番"), 単位: a.manage.unit || "個", 中身の数: a.manage.inner, 中身の単位: a.manage.innerUnit, 場所ID: a.manage.place, 業者: s.vendor, 単価: s.price, KUCRS: kucrs ? "要る" : "要らない" }, a.manage.kind === "消耗品" ? { kind: "shelf", year: 0 } : undefined),
       );
     } else if (itemId && s.price !== null) {
       const change = editRow("品目", c.stock.items.get(itemId)!.row, { 単価: s.price });
@@ -340,7 +418,7 @@ export function receive(c: Context, lines: Arrival[], delivered: string, year: n
       for (let i = 0; i < a.got; i++) {
         const id = ulid(c.now);
         reagents.push(id);
-        stock.push(addRow("試薬", id, { 品目ID: itemId, 注文日: s.date, 業者: s.vendor, 納品日: day, "KUCRS 入庫の登録日": kucrs && a.kucrs ? c.today : null, 支出ID: s.id, 買った人: c.who }, { kind: "reagent", year: fiscalYear(day) }));
+        stock.push(addRow("試薬", id, { 品目ID: itemId, 注文日: s.date, 業者: s.vendor, 納品日: day, "KUCRS 入庫の登録日": kucrs && a.kucrs ? c.today : null, 支出ID: s.id, 買った人: c.who, 中身の数: inner }, { kind: "reagent", year: fiscalYear(day) }));
       }
     if (kind === "消耗品") stock.push(addRow("消耗品の出入り", ulid(c.now), { 品目ID: itemId, 増減: a.got, 日時: c.at, 理由: "届いた", 支出ID: s.id, 記録した人: c.who }));
 

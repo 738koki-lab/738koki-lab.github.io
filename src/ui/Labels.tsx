@@ -139,7 +139,7 @@ export function Labels() {
           </ul>
         </section>
       )}
-      {!all.length && <p>棚のラベルを作る消耗品がありません。</p>}
+      {!all.length && <p>棚のラベルを作る品目がありません。</p>}
       {now[0] && (
         <section className={s.card}>
           <h2>

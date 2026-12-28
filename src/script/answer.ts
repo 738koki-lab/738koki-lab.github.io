@@ -7,8 +7,8 @@ import { liveRows, type Book } from "../core/book";
 import { appendRow, updateRow, type Grid, type SheetInfo, type SheetRequest } from "../core/google/sheets";
 import { writeCell, type CellData } from "../core/cells";
 import { LEDGER_VERSION, SCHEMA, SETTINGS } from "../core/schema";
-import { lastCount, moveStock, NAME_KEY, NOTICE_DAYS, onHand, openOrder, openRequest, orderCount, reagentState, readStock, requestRow, splitLines, STUDENT_KEY, MAIL_KEY, unopenedOf, type Context, type Item, type Request, type Stock } from "../core/stock";
-import { lowStock, parseSheet, type Cells, type Change, type Copy, type LiveSheet, type Row } from "../core/sync/model";
+import { finishReagent, lastCount, moveStock, NAME_KEY, NOTICE_DAYS, onHand, openOrder, openReagent, openRequest, orderCount, placeName, placeOf, reagentState, readStock, requestRow, setLeft, splitLines, STUDENT_KEY, MAIL_KEY, unopenedOf, type Context, type Item, type Request, type Stock } from "../core/stock";
+import { parseSheet, stillLow, type Cells, type Change, type Copy, type LiveSheet, type Row } from "../core/sync/model";
 import { dateJst, daysBetween, isoJst } from "../core/time";
 import type { Answer, Ask, Card } from "./talk";
 import { SCRIPT_VERSION } from "./talk";
@@ -63,7 +63,7 @@ export function answer(env: Env, body: string): Answer {
     const ledger = open(env);
     const key = setting(ledger.copy, STUDENT_KEY);
     if (!key || ask.key !== key) return { ok: false, error: "この登録は使えなくなっています。研究室の「はじめの QR」を読み直してください", stale: true };
-    if (!["ping", "look", "open", "finish", "take", "request", "undo"].includes(ask.do)) refuse("受け口の版が古くなっています。管理する人に知らせてください");
+    if (!["ping", "look", "open", "finish", "take", "use", "request", "undo"].includes(ask.do)) refuse("受け口の版が古くなっています。管理する人に知らせてください");
     if (ask.do === "ping") return { ok: true, version: SCRIPT_VERSION, notifying: env.told.get() !== null };
     const number = clean(ask.number, 20);
     if (ask.do === "look") return { ok: true, card: cardOf(env, ledger, number) };
@@ -90,18 +90,23 @@ const find = ({ stock }: Ledger, number: string) => {
 /** この操作は、もう書いてあるか。返事だけが届かず、送り直されたとき */
 const written = (ledger: Ledger, op: string) => Object.values(ledger.copy).some((s) => s.rows.some((r) => r.cells["操作"] === op));
 
-function recording(env: Env, ledger: Ledger, ask: Extract<Ask, { do: "open" | "finish" | "take" | "request" }>, number: string, name: string): Change[] {
+function recording(env: Env, ledger: Ledger, ask: Extract<Ask, { do: "open" | "finish" | "take" | "use" | "request" }>, number: string, name: string): Change[] {
   if (written(ledger, ask.op)) return [];
   const { reagent, item } = find(ledger, number);
   const c = contextOf(env, ledger, name);
-  const edit = (set: Cells): Change[] => [{ type: "edit", sheet: "試薬", id: reagent!.id, version: reagent!.row.version, before: reagent!.row.cells, set }];
   if (ask.do === "open") {
     if (!reagent || reagentState(reagent) !== "未開封") return refuse("もう開封が記録されています");
-    return edit({ 開封日: c.today, 開封した人: name });
+    return openReagent(c, reagent);
   }
   if (ask.do === "finish") {
     if (!reagent || reagentState(reagent) !== "開封中") return refuse("使い切りは、開封中の試薬にだけ記録できます");
-    return edit({ 使い切り日: c.today, 終わり方: "使い切り", 使い切った人: name });
+    return finishReagent(c, reagent);
+  }
+  if (ask.do === "use") {
+    if (!reagent || reagent.finished || reagent.left === null) return refuse("この品は、使った数を記録できません");
+    if (!Number.isInteger(ask.count) || ask.count < 1) return refuse("数を確かめてください");
+    if (ask.count > reagent.left) return refuse(`残りは ${reagent.left}${item.innerUnit} です。数を確かめてください`);
+    return setLeft(c, reagent, reagent.left - ask.count, "使った");
   }
   if (ask.do === "take") {
     if (reagent || item.kind !== "消耗品" || onHand(ledger.stock, item.id) <= 0) return refuse("在庫が残っていません");
@@ -120,7 +125,7 @@ function undoing(env: Env, ledger: Ledger, ask: Extract<Ask, { do: "undo" }>): C
   const mine = (sheet: string) => (typeof ask.target === "string" && ULID.test(ask.target) ? liveRows(ledger.copy, sheet).filter((r) => r.cells["操作"] === ask.target) : []);
   const edit = (sheet: string, r: Row, set: Cells): Change => ({ type: "edit", sheet, id: r.id, version: r.version, before: r.cells, set });
   const changes = [
-    ...mine("試薬").map((r) => edit("試薬", r, r.cells["使い切り日"] ? { 使い切り日: null, 終わり方: null, 使い切った人: null } : { 開封日: null, 開封した人: null })),
+    ...mine("試薬").map((r) => edit("試薬", r, { 使い切り日: null, 終わり方: null, 使い切った人: null, ...(ask.was === "未開封" ? { 開封日: null, 開封した人: null } : {}) })),
     ...mine("消耗品の出入り").map((r) => edit("消耗品の出入り", r, { 削除日時: at })),
     ...mine("再発注の依頼").flatMap((r) => (r.cells["状態"] === "依頼中" ? [edit("再発注の依頼", r, { 削除日時: at })] : [])),
   ];
@@ -132,7 +137,7 @@ function write(env: Env, { live }: Ledger, op: string, changes: Change[]): void 
   if (!changes.length) return;
   const at = isoJst(env.now());
   const ids = new Map(env.info().map((s) => [s.title, s.sheetId]));
-  const added: { sheet: string; row: Row }[] = [];
+  const written: Change[] = [];
   const requests: SheetRequest[] = [];
   for (const c of changes) {
     if (c.type === "setting") continue;
@@ -142,11 +147,14 @@ function write(env: Env, { live }: Ledger, op: string, changes: Change[]): void 
     const cells = (values: Cells) => new Map<number, CellData>(Object.entries(values).map(([k, v]) => [sheet.columns.get(k)!, writeCell(v)]));
     const common = { 更新日時: at, 更新者: NOBODY, 操作: op };
     if (c.type === "add") {
-      if (c.unlessStocked && !lowStock((s) => [...(live[s]?.copy.rows ?? []), ...added.filter((a) => a.sheet === s).map((a) => a.row)], c.unlessStocked)) continue;
-      added.push({ sheet: c.sheet, row: { id: c.id, version: 1, cells: c.cells } });
+      if (c.unlessStocked && !stillLow(live, "stock", written, c.unlessStocked)) continue;
+      written.push(c);
       const map = cells({ ...c.cells, ID: c.id, 版: 1, ...common });
       requests.push(appendRow(id, Array.from({ length: Math.max(...map.keys()) + 1 }, (_, i) => map.get(i) ?? {})));
-    } else requests.push(...updateRow(id, sheet.rowIndex.get(c.id)!, cells({ ...c.set, 版: c.version + 1, ...common })));
+    } else {
+      written.push(c);
+      requests.push(...updateRow(id, sheet.rowIndex.get(c.id)!, cells({ ...c.set, 版: c.version + 1, ...common })));
+    }
   }
   env.update(requests);
 }
@@ -171,6 +179,8 @@ function cardOf(env: Env, ledger: Ledger, number: string): Card {
     hazards: item.hazards,
     sds: item.sds,
     state: reagent ? (reagent.scrapped ? "廃棄" : reagentState(reagent)) : null,
+    place: reagent ? placeOf(stock, reagent) : placeName(stock, item.place),
+    inner: reagent && reagent.left !== null ? { left: reagent.left, full: reagent.full!, unit: item.innerUnit } : null,
     left: reagent ? unopenedOf(stock, item.id) : onHand(stock, item.id),
     count: Math.min(99, Math.max(1, orderCount(item, lastCount(NO_BOOK, stock, item)))),
     requested: requested ? { by: shown(copy, requested.by), count: requested.count, day: requested.at.slice(0, 10) } : null,

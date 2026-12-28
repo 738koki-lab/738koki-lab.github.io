@@ -167,12 +167,28 @@ export function resolveConflict(op: Operation, choice: Record<string, "mine" | "
 export const touchedRows = (op: Operation): string[] =>
   op.parts.flatMap((p) => p.changes.map((c) => (c.type === "setting" ? `${p.ledger}/${SETTINGS}/${c.key}` : `${p.ledger}/${c.sheet}/${c.id}`)));
 
-/** 在庫が下限より少なく、まだ依頼していないか */
+/**
+ * 在庫が下限より少なく、まだ依頼していないか。数えるものは、品目の管理のしかたで変わる（7.9）。
+ * 数だけなら出入りの合計、1本ずつなら使い切っていない本数、中身の数があれば、その残りの合計。
+ */
 export function lowStock(rows: (sheet: string) => Row[], item: string): boolean {
   const live = (sheet: string) => rows(sheet).filter((r) => !r.bad && !r.cells["削除日時"]);
-  const low = live("品目").find((r) => r.id === item)?.cells["下限"];
+  const own = live("品目").find((r) => r.id === item)?.cells;
+  const low = own?.["下限"];
   if (typeof low !== "number" || live("再発注の依頼").some((r) => r.cells["品目ID"] === item && r.cells["状態"] === "依頼中")) return false;
-  return live("消耗品の出入り").filter((r) => r.cells["品目ID"] === item).reduce((a, r) => a + Number(r.cells["増減"] ?? 0), 0) < low;
+  const moves = live("消耗品の出入り").filter((r) => r.cells["品目ID"] === item);
+  const sum = (rows: Row[]) => rows.reduce((a, r) => a + Number(r.cells["増減"] ?? 0), 0);
+  if (own!["種類"] !== "試薬") return sum(moves) < low;
+  const inner = own!["中身の数"] ?? null;
+  const pieces = live("試薬").filter((r) => r.cells["品目ID"] === item && !r.cells["使い切り日"]);
+  if (inner === null) return pieces.length < low;
+  return pieces.reduce((a, r) => a + Math.max(0, Number(r.cells["中身の数"] ?? inner) + sum(moves.filter((m) => m.cells["試薬ID"] === r.id))), 0) < low;
+}
+/** 書いている途中の変更を重ねた台帳で、依頼が要るかを確かめる */
+export function stillLow(live: Record<string, LiveSheet>, ledger: LedgerKind, written: Change[], item: string): boolean {
+  const copy = Object.fromEntries(Object.entries(live).map(([name, s]) => [name, s.copy]));
+  const now = overlay(copy, ledger, [{ id: "", createdAt: 0, label: "", parts: [{ ledger, changes: written }] }]);
+  return lowStock((s) => now[s]?.rows ?? [], item);
 }
 
 /** 写しに、送信待ちの操作を重ねる。画面はいつもこれを描く。 */

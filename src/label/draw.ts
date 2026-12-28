@@ -116,7 +116,7 @@ async function toBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 
 /** 学生用の「はじめの QR」。A5 の紙1枚 */
 export async function drawPoster(link: string): Promise<Blob> {
-  const lines = ["試薬と消耗品の記録", "はじめの QR", "1. スマートフォンのカメラで読み、開いた画面で名前を入れる", "2. 次からは、箱や棚のラベルの QR を読む", "3. 開封、使い切り、取り出し、再発注の依頼を記録する", "Google アカウントは要りません。", "この QR は、部屋の外に出さないでください。"] as const;
+  const lines = ["消耗品の記録", "はじめの QR", "1. スマートフォンのカメラで読み、開いた画面で名前を入れる", "2. 次からは、箱や棚のラベルの QR を読む", "3. 開封、使い切り、取り出し、再発注の依頼を記録する", "Google アカウントは要りません。", "この QR は、部屋の外に出さないでください。"] as const;
   const text = lines.join("");
   await Promise.all([document.fonts.load(`600 60px ${SANS}`, text), document.fonts.load(`400 36px ${SANS}`, text)]);
   const canvas = document.createElement("canvas");

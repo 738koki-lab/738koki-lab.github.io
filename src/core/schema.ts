@@ -1,8 +1,8 @@
 /** 2つの台帳のシートと列（仕様5章）。列の名前を変えたり、消したりはしない。 */
 export type LedgerKind = "funds" | "stock";
 export const LEDGER_KINDS = ["stock", "funds"] as const; // 2つにまたがる操作は、この順に書く（6.5）
-/** 試薬と消耗品の版2で、だれが記録したかの列を足した（D-28） */
-export const LEDGER_VERSION: Record<LedgerKind, number> = { funds: 1, stock: 2 };
+/** 試薬と消耗品の台帳は、版2でだれが記録したかの列（D-28）、版3で中身の数と保管場所（D-35）を足した */
+export const LEDGER_VERSION: Record<LedgerKind, number> = { funds: 1, stock: 3 };
 export const SETTINGS = "設定";
 export const CAMPAIGNS = "キャンペーン";
 
@@ -39,8 +39,9 @@ const record = (name: string, ...columns: Column[][]): Sheet => ({ name, columns
 export const ADDED: Record<LedgerKind, Record<string, Column[]>> = {
   funds: {},
   stock: {
-    試薬: t("買った人 開封した人 使い切った人"),
-    消耗品の出入り: t("記録した人"),
+    品目: [...i("中身の数"), ...t("中身の単位 場所ID")],
+    試薬: [...t("買った人 開封した人 使い切った人"), ...i("中身の数"), ...t("場所ID")],
+    消耗品の出入り: t("記録した人 試薬ID"),
     再発注の依頼: [...t("発注した人"), ...cols("datetime", "発注日時")],
   },
 };
@@ -146,7 +147,7 @@ export const SCHEMA: Record<LedgerKind, Sheet[]> = {
       d("KUCRS_入庫の登録日 KUCRS_使い切りの登録日"),
       t("支出ID メモ"),
     ),
-    record("消耗品の出入り", t("品目ID!"), i("増減!"), cols("datetime", "日時!"), pick("理由!", "取り出した／届いた／数え直した"), t("支出ID")),
+    record("消耗品の出入り", t("品目ID!"), i("増減!"), cols("datetime", "日時!"), pick("理由!", "取り出した／届いた／数え直した／使った"), t("支出ID")),
     record(
       "再発注の依頼",
       t("品目ID!"),
@@ -160,6 +161,7 @@ export const SCHEMA: Record<LedgerKind, Sheet[]> = {
       d("発注日"),
       t("支出ID"),
     ),
+    record("保管場所", t("名前!"), i("並び順")),
     settings,
   ],
 };

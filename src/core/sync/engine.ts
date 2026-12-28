@@ -15,7 +15,7 @@ import { CAMPAIGNS, LEDGER_KINDS, LEDGER_VERSION, NUMBER_COLUMNS, SCHEMA, SETTIN
 import { StorageError, type Link, type StoredCopy, type store as Store } from "../store";
 import { isoJst } from "../time";
 import { ulid } from "../ulid";
-import { judgeEdit, lowStock, overlay, parseSheet, resolveConflict, touchedRows, type Change, type Copy, type LiveSheet, type Operation, type Part, type Problem, type Row } from "./model";
+import { judgeEdit, overlay, parseSheet, resolveConflict, stillLow, touchedRows, type Change, type Copy, type LiveSheet, type Operation, type Part, type Problem } from "./model";
 
 export type Phase =
   | "loading"
@@ -450,7 +450,7 @@ export class Engine {
     const versions = new Map<string, { version: number; set: Record<string, unknown> }>();
     const numbered: { sheet: string; column: string; id: string; number: string }[] = [];
     const taken = new Set<string>();
-    const added: { sheet: string; row: Row }[] = [];
+    const written: Change[] = [];
 
     for (const change of part.changes) {
       const name = change.type === "setting" ? SETTINGS : change.sheet;
@@ -474,7 +474,7 @@ export class Engine {
           continue;
         }
         // ほかの端末が先に依頼していたり、在庫が足されていたりすれば、依頼を作らない
-        if (change.unlessStocked && !lowStock((s) => [...(live[s]?.copy.rows ?? []), ...added.filter((a) => a.sheet === s).map((a) => a.row)], change.unlessStocked)) continue;
+        if (change.unlessStocked && !stillLow(live, kind, written, change.unlessStocked)) continue;
         const own: Record<string, string | number | null> = { ...change.cells };
         if (change.number) {
           const { column } = NUMBER_COLUMNS[change.number.kind];
@@ -484,7 +484,7 @@ export class Engine {
           own[column] = number;
           numbered.push({ sheet: name, column, id: change.id, number });
         }
-        added.push({ sheet: name, row: { id: change.id, version: 1, cells: own } });
+        written.push({ type: "add", sheet: name, id: change.id, cells: own });
         requests.push(appendRow(sheetId, row({ ...own, ID: change.id, 版: 1, 更新日時: at, 更新者: by, 操作: op.id })));
         versions.set(`${name}/${change.id}`, { version: 1, set: own });
       } else {
@@ -495,6 +495,7 @@ export class Engine {
           versions.set(`${name}/${change.id}`, { version: sheet.copy.rows.find((r) => r.id === change.id)!.version, set: change.set });
           continue;
         }
+        written.push(change);
         const values = { ...verdict.set, 版: verdict.version, 更新日時: at, 更新者: by, 操作: op.id };
         requests.push(...updateRow(sheetId, sheet.rowIndex.get(change.id)!, cells(values)));
         versions.set(`${name}/${change.id}`, { version: verdict.version, set: verdict.set });

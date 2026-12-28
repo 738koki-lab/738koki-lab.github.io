@@ -45,19 +45,46 @@ test("開封と使い切りを記録し、送り直しても二重にならず�
   expect(ask("open", "R26-0001", { op }).card.state).toBe("開封中"); // 返事が届かず、もう一度送った
   expect(rows("試薬")[0]).toMatchObject({ 開封日: "2026-12-24", 開封した人: "学生A", 版: 2, 更新者: "学生用の画面", 操作: op });
   expect(ask("open", "R26-0001").error).toContain("もう開封");
-  expect(ask("undo", "R26-0001", { target: op }).card.state).toBe("未開封");
+  expect(ask("undo", "R26-0001", { target: op, was: "未開封" }).card.state).toBe("未開封");
   expect(rows("試薬")[0]).toMatchObject({ 開封日: null, 開封した人: null, 版: 3 });
   expect(ask("finish", "R26-0001").ok).toBe(false);
   ask("open", "R26-0001");
   const end = ulid();
   expect(ask("finish", "R26-0001", { op: end }).card.state).toBe("使い切り");
-  expect(ask("undo", "R26-0001", { target: end }).card.state).toBe("開封中");
+  expect(ask("undo", "R26-0001", { target: end, was: "開封中" }).card.state).toBe("開封中");
   // そのあとでほかの人が直したら、取り消さない
   const last = ulid();
   ask("finish", "R26-0001", { op: last });
   google.edit("stock", "試薬", 1, { 操作: ulid(), 版: 9 });
   expect(ask("undo", "R26-0001", { target: last }).ok).toBe(false);
   expect(ask("open", "R26-0001", { name: " " }).ok).toBe(false);
+});
+
+test("キットは、使った数で減り、下限を prep で見て依頼し、使い切りまで記録する。取り消せる", () => {
+  const kit = ulid(9);
+  const [a, b] = [ulid(10), ulid(11)];
+  add("保管場所", "P1", { 名前: "冷蔵庫1", 並び順: 1 });
+  add("保管場所", "P2", { 名前: "冷凍庫A", 並び順: 2 });
+  add("品目", kit, { 種類: "試薬", 品名: "抽出キット", 単位: "箱", KUCRS: "要らない", 中身の数: 96, 中身の単位: "prep", 下限: 24, 場所ID: "P1" });
+  add("試薬", a, { 管理番号: "R26-0007", 品目ID: kit, 中身の数: 96 });
+  add("試薬", b, { 管理番号: "R26-0008", 品目ID: kit, 中身の数: 20, 場所ID: "P2" });
+  const look = (n: string) => script.post({ do: "look", key: KEY, number: n }).card;
+  expect(look("R26-0007")).toMatchObject({ inner: { left: 96, full: 96, unit: "prep" }, place: "冷蔵庫1", left: 2, count: 1 });
+  expect(look("R26-0008").place).toBe("冷凍庫A");
+  for (const count of [0, 97, 1.5, "3"]) expect(ask("use", "R26-0007", { count }).ok).toBe(false);
+  const first = ulid();
+  expect(ask("use", "R26-0007", { count: 90, op: first }).card).toMatchObject({ state: "開封中", inner: { left: 6 }, requested: null }); // 6 + 20 = 26
+  expect(ask("use", "R26-0007", { count: 90, op: first }).card.inner.left).toBe(6); // 送り直し
+  const last = ulid();
+  expect(ask("use", "R26-0007", { count: 6, op: last }).card).toMatchObject({ state: "使い切り", inner: { left: 0 }, requested: { count: 1 } }); // 残りは 20
+  expect(rows("試薬").find((r) => r["ID"] === a)).toMatchObject({ 使い切った人: "学生A", 終わり方: "使い切り" });
+  expect(rows("消耗品の出入り").at(-1)).toMatchObject({ 試薬ID: a, 増減: -6, 理由: "使った" });
+  expect(ask("undo", "R26-0007", { target: last, was: "開封中" }).card).toMatchObject({ state: "開封中", inner: { left: 6 }, requested: null });
+  expect(ask("undo", "R26-0007", { target: first, was: "未開封" }).card).toMatchObject({ state: "開封中", inner: { left: 96 } }); // そのあとに直された行には触れない
+  const other = ulid();
+  expect(ask("use", "R26-0008", { count: 5, op: other }).card).toMatchObject({ state: "開封中", inner: { left: 15 } });
+  expect(ask("undo", "R26-0008", { target: other, was: "未開封" }).card).toMatchObject({ state: "未開封", inner: { left: 20 } });
+  expect(ask("use", "R26-0001", { count: 1 }).ok).toBe(false); // 中身を数えない品
 });
 
 test("取り出すと下限で依頼が1件だけでき、取り消すと依頼も消える", () => {

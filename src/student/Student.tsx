@@ -9,16 +9,17 @@ import { talk, type Answer, type Ask, type Card } from "../script/talk";
 import { confirm, DialogHost } from "../ui/dialog";
 import { Icon, Logo } from "../ui/icons";
 import { Stepper, TextField } from "../ui/parts";
-import { Danger, stateClass } from "../ui/Reagents";
+import { withUnit } from "../core/stock";
+import { Danger, NumberStepper, stateClass } from "../ui/Reagents";
 import { Scan } from "../ui/Scan";
 import { applyUpdate, useUpdateReady } from "../ui/update";
 import { dropStudent, saveStudent } from "./link";
 import l from "../ui/ledger.module.css";
 import s from "../ui/ui.module.css";
 
-type Doing = "open" | "finish" | "take" | "request" | "undo";
-type Extra = { count: number; note: string } | { target: string } | object;
-const DONE: Record<Exclude<Doing, "undo">, string> = { open: "開封を記録しました", finish: "使い切りを記録しました", take: "1つ取り出しました", request: "再発注を依頼しました" };
+type Doing = "open" | "finish" | "take" | "use" | "request" | "undo";
+type Extra = { count: number; note?: string } | { target: string; was: Card["state"] } | object;
+const DONE: Record<Exclude<Doing, "undo">, string> = { open: "開封を記録しました", finish: "使い切りを記録しました", take: "1つ取り出しました", use: "使った数を記録しました", request: "再発注を依頼しました" };
 const LOST = "届きませんでした。通信を確かめて、もう一度押してください。二重には記録されません。";
 
 export function Student({ link }: { link: StudentLink }) {
@@ -51,7 +52,7 @@ export function Student({ link }: { link: StudentLink }) {
           <>
             <h1 className={l.studentBrand}>
               <Logo />
-              試薬と消耗品の記録
+              消耗品の記録
             </h1>
             <button className={`${s.solid} ${l.studentScan}`} onClick={() => setScanning(true)}>
               <Icon name="scan" size={32} />
@@ -88,7 +89,7 @@ function Name({ value, onSave }: { value: string; onSave: (name: string) => void
     <>
       <h1 className={l.studentBrand}>
         <Logo />
-        試薬と消耗品の記録
+        消耗品の記録
       </h1>
       <form
         className={s.edit}
@@ -112,8 +113,9 @@ function Item({ link, name, number, onScan, onClose, onName }: { link: StudentLi
   const [card, setCard] = useState<Card | null>(null);
   const [error, setError] = useState(test ? "試しのラベルです。" : "");
   const [busy, setBusy] = useState(!test);
-  const [last, setLast] = useState<{ what: Exclude<Doing, "undo">; op: string } | null>(null);
+  const [last, setLast] = useState<{ what: Exclude<Doing, "undo">; op: string; was: Card["state"] } | null>(null);
   const [asking, setAsking] = useState(false);
+  const [used, setUsed] = useState(1);
   /** 返事が届かなかった操作。同じ操作を押し直したら、同じ番号で送る */
   const retry = useRef<{ what: string; op: string } | null>(null);
 
@@ -147,12 +149,15 @@ function Item({ link, name, number, onScan, onClose, onName }: { link: StudentLi
     const mark = JSON.stringify([what, extra]);
     const op = retry.current?.what === mark ? retry.current.op : ulid();
     retry.current = { what: mark, op };
+    const was = card?.state ?? null;
     const next = await send({ do: what, key: link.key, number, name, op, ...extra } as Ask);
     if (!next) return;
     retry.current = null;
-    setLast(what === "undo" ? null : { what, op });
-    setAsking(what === "finish" && !next.requested && !next.ordered);
+    setLast(what === "undo" ? null : { what, op, was });
+    setUsed(1);
+    setAsking((what === "finish" || (what === "use" && next.state === "使い切り")) && !next.requested && !next.ordered);
   };
+  const inner = card?.state === "未開封" || card?.state === "開封中" ? card.inner : null;
   const told = card?.requested ? `${monthDay(card.requested.day)}に、${card.requested.by}が${card.requested.count}${card.unit}の再発注を依頼しています。` : card?.ordered ? `${monthDay(card.ordered.day)}に、${card.ordered.by}が${card.ordered.count}${card.unit}を発注しました。届くのを待っています。` : "";
   return (
     <>
@@ -166,7 +171,7 @@ function Item({ link, name, number, onScan, onClose, onName }: { link: StudentLi
       {last && !busy && (
         <div className={l.studentDone} role="status">
           <span>{DONE[last.what]}</span>
-          <button className={s.text} onClick={() => void record("undo", { target: last.op })}>
+          <button className={s.text} onClick={() => void record("undo", { target: last.op, was: last.was })}>
             取り消す
           </button>
         </div>
@@ -194,24 +199,47 @@ function Item({ link, name, number, onScan, onClose, onName }: { link: StudentLi
                 <i aria-hidden="true" />
                 {card.state}
               </span>
-              <span className={s.sub}>
-                未開封の在庫 {card.left}
-                {card.unit}
-              </span>
+              <span className={s.sub}>未開封の在庫 {withUnit(card.left, card.unit)}</span>
             </div>
           ) : (
             <p className={l.large}>
-              残り {card.left}
-              {card.unit}
+              残り {withUnit(card.left, card.unit)}
             </p>
           )}
+          {card.place && (
+            <div className={s.row}>
+              <span>保管場所</span>
+              <span>{card.place}</span>
+            </div>
+          )}
+          {inner && (
+            <section className={l.studentAsk} aria-label="使った数">
+              <div>
+                <strong>残り</strong>
+                <strong className={l.large}>
+                  {inner.left} / {withUnit(inner.full, inner.unit)}
+                </strong>
+              </div>
+              {inner.left > 0 && (
+                <>
+                  <div className={l.ask}>
+                    <strong>使った数</strong>
+                    <NumberStepper label="使った数" value={Math.min(used, inner.left)} unit={inner.unit} max={inner.left} onChange={setUsed} />
+                  </div>
+                  <button className={`${s.solid} ${s.big}`} disabled={busy} onClick={() => void record("use", { count: Math.min(used, inner.left) })}>
+                    使った数を記録する
+                  </button>
+                </>
+              )}
+            </section>
+          )}
           {card.state === "未開封" && (
-            <button className={`${s.solid} ${s.big}`} disabled={busy} onClick={() => void record("open")}>
+            <button className={`${inner ? s.line : s.solid} ${s.big}`} disabled={busy} onClick={() => void record("open")}>
               開封を記録する
             </button>
           )}
           {card.state === "開封中" && (
-            <button className={`${s.solid} ${s.big}`} disabled={busy} onClick={() => void record("finish")}>
+            <button className={`${inner?.left ? s.line : s.solid} ${s.big}`} disabled={busy} onClick={() => void record("finish")}>
               使い切りを記録する
             </button>
           )}

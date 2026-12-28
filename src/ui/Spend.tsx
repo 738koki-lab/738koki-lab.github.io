@@ -364,7 +364,7 @@ function Detail({ spend: x, book }: { spend: Spend; book: Book }) {
         </button>
         {x.goods && !managed && x.item === "物品費" && (
           <button className={s.line} onClick={() => void nav.push({ page: "receive", ids: [x.id] })}>
-            試薬か消耗品として登録
+            消耗品として登録
           </button>
         )}
         <button className={s.quiet} onClick={() => void trash()}>

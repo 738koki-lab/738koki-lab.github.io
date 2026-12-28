@@ -10,11 +10,10 @@ import { FundEdit } from "./FundEdit";
 import { Funds } from "./Funds";
 import { Home } from "./Home";
 import { Import } from "./Import";
-import { ItemPage, OwnReagent } from "./ItemForm";
+import { ItemPage, OwnItem } from "./ItemForm";
 import { Labels } from "./Labels";
 import { PageHead } from "./PageHead";
 import { useStock } from "./parts";
-import { Reagents } from "./Reagents";
 import { Receive } from "./Receive";
 import { Reorder } from "./Reorder";
 import { AssetEdit, Assets } from "./Assets";
@@ -38,19 +37,17 @@ const MENU: { page: Page; name: string; icon: IconName}[] = [
   { page: "spend", name: "購入・支出", icon: "spend" },
   { page: "wish", name: "購入候補", icon: "wish" },
   { page: "reorder", name: "再発注", icon: "reorder" },
-  { page: "reagents", name: "試薬", icon: "reagents" },
   { page: "supplies", name: "消耗品", icon: "supplies" },
   { page: "assets", name: "備品", icon: "assets" },
 ];
 const TABS: { page: Page; name: string; icon: IconName }[] = [
   { page: "home", name: "ホーム", icon: "home" },
   { page: "spend", name: "支出", icon: "spend" },
-  { page: "stock", name: "在庫", icon: "reagents" },
+  { page: "supplies", name: "消耗品", icon: "supplies" },
   { page: "assets", name: "備品", icon: "assets" },
 ];
 /** 詳しい画面を開いている間も、メニューでは元の項目を選んだ状態にする */
-function parentOf({ page, tab }: View, wide: boolean): Page {
-  const stock = (p: Page): Page => (wide ? p : "stock");
+function parentOf({ page }: View): Page {
   switch (page) {
     case "fund-edit":
       return "funds";
@@ -68,12 +65,9 @@ function parentOf({ page, tab }: View, wide: boolean): Page {
     case "reagents":
     case "own":
     case "receive":
-      return stock("reagents");
-    case "supplies":
-      return stock("supplies");
     case "item":
     case "labels":
-      return stock(tab ? "supplies" : "reagents");
+      return "supplies";
     default:
       return page;
   }
@@ -110,14 +104,14 @@ export function App() {
     <>
       {page === "scan" ? <Scan /> : null}
       <div className={s.app} inert={page === "scan"}>
-        {wide && <Side current={parentOf(view, true)} />}
+        {wide && <Side current={parentOf(view)} />}
         <main className={s.main}>
           <div className={s.wrap}>
             <Bars wide={wide} />
             <Content page={page} />
           </div>
         </main>
-        {!wide && <Tabs current={parentOf(view, false)} />}
+        {!wide && <Tabs current={parentOf(view)} />}
       </div>
       <Toast />
       <DialogHost />
@@ -225,13 +219,11 @@ function Content({ page }: { page: Page }) {
       return <Menu />;
     case "scan":
       return null;
-    case "stock":
     case "reagents":
-      return <Reagents key={tab ?? ""} />;
     case "supplies":
-      return <Supplies />;
+      return <Supplies key={tab ?? ""} />;
     case "own":
-      return <OwnReagent />;
+      return <OwnItem />;
     case "item":
       return <ItemPage />;
     case "receive":

@@ -1,6 +1,6 @@
 /** 書き出し（仕様11章）。Excel は圧縮なしの zip として自分で組み立てる。 */
 import { balance, statusOf, type Book, type Spend } from "./book";
-import { IMPORT_KINDS, IMPORT_SHEETS, type ImportColumn } from "./import";
+import { IMPORT_KINDS, IMPORT_SHEETS, IMPORT_TITLES, type ImportColumn } from "./import";
 import { SEAL } from "./stock";
 import { SCHEMA, type ColumnType, type LedgerKind } from "./schema";
 import type { Copy, Row } from "./sync/model";
@@ -12,7 +12,7 @@ export interface Table {
   columns: { name: string; type: "text" | "date" | "number" }[];
   rows: Cell[][];
   /** 書き込んでもらうための表。見出しに色を付け、選ぶ列には一覧を出す */
-  form?: { required: boolean; options: readonly string[] | null }[];
+  form?: { required: boolean; options: readonly string[] | null; loose?: boolean }[];
   /** 列の幅 */
   widths?: number[];
 }
@@ -60,22 +60,23 @@ export function assetTable(book: Book, rows: Row[]): Table {
 /** 手元の一覧をまとめて取り込むための、ひな形 */
 export function templateTables(): Table[] {
   const how = [
-    "「試薬」「消耗品」「備品」のシートに、1行に1つずつ書きます。要らないシートは、空のままでかまいません。",
+    "「1本ずつ管理」「数だけ管理」「備品」のシートに、1行に1つずつ書きます。要らないシートは、空のままでかまいません。",
+    "試薬、酵素、キットなど、1本や1箱ごとに番号と開封を記録するものは「1本ずつ管理」に書きます。チップや手袋など、残りの数だけを数えるものは「数だけ管理」に書きます。",
     "見出しの黒い列（* 付き）は、書いた行では必ず入れてください。灰色の列は、分かるものだけで大丈夫です。",
     "シートの名前と、1行目の見出しは変えないでください。列の順番は変えてもかまいません。",
-    "試薬は、同じ品を1行にまとめます。管理番号は、取り込むときに本数の分だけアプリが付けます。",
+    "「1本ずつ管理」も、同じ品を1行にまとめます。番号は、取り込むときに本数の分だけアプリが付けます。",
     "書けたら、アプリの「設定」にある「Excel から取り込む」で、このファイルを選びます。",
     "取り込む前に、読めない行と件数を出します。直すところがなくなると、取り込めます。",
   ];
-  const help = IMPORT_KINDS.flatMap((kind) => IMPORT_SHEETS[kind].map((c): Cell[] => [kind, c.name, c.required ? "必ず" : "", String(c.example), c.help]));
+  const help = IMPORT_KINDS.flatMap((kind) => IMPORT_SHEETS[kind].map((c): Cell[] => [IMPORT_TITLES[kind], c.name, c.required ? "必ず" : "", String(c.example), c.help]));
   return [
     { name: "使い方", columns: columnsOf(["シート", "列", "必ず入れるか", "例", "説明"]), widths: [12, 20, 14, 32, 92], rows: [...how.map((t, i): Cell[] => [`手順 ${i + 1}`, "", "", "", t]), ["", "", "", "", ""], ...help] },
     ...IMPORT_KINDS.map((kind): Table => {
       const columns: ImportColumn[] = IMPORT_SHEETS[kind];
       return {
-        name: kind,
+        name: IMPORT_TITLES[kind],
         columns: columns.map((c) => ({ name: c.required ? `${c.name}*` : c.name, type: c.type === "date" ? "date" : c.type === "yen" || c.type === "int" ? "number" : "text" })),
-        form: columns.map((c) => ({ required: c.required, options: Array.isArray(c.type) ? c.type : null })),
+        form: columns.map((c) => ({ required: c.required, options: Array.isArray(c.type) ? c.type : (c.suggest ?? null), loose: !!c.suggest })),
         widths: columns.map((c) => Math.max(wide(c.name) + 5, ["品名", "名称／規格"].includes(c.name) ? 38 : c.name === "メモ" ? 30 : 14)),
         rows: [],
       };
@@ -127,7 +128,7 @@ function sheetXml({ columns, rows, form, widths: fixed }: Table, first: boolean)
   const line = (r: Cell[], n: number, head: boolean) => `<row r="${n}">${r.map((v, c) => cell(v, c, n, head ? "text" : columns[c]!.type)).join("")}</row>`;
   const widths = fixed ?? columns.map((c, i) => Math.min(44, Math.max(wide(c.name) + 3, c.type === "date" ? 12 : 0, ...rows.slice(0, 300).map((r) => wide(String(r[i] ?? "")) + 2))));
   const choices = (form ?? []).flatMap((f, i) =>
-    f.options ? [`<dataValidation type="list" allowBlank="1" showErrorMessage="1" errorTitle="一覧から選んでください" error="${esc(f.options.join("、"))}" sqref="${columnName(i)}2:${columnName(i)}2001"><formula1>"${esc(f.options.join(","))}"</formula1></dataValidation>`] : [],
+    f.options ? [`<dataValidation type="list" allowBlank="1" showErrorMessage="${f.loose ? 0 : 1}" errorTitle="一覧から選んでください" error="${esc(f.options.join("、"))}" sqref="${columnName(i)}2:${columnName(i)}2001"><formula1>"${esc(f.options.join(","))}"</formula1></dataValidation>`] : [],
   );
   const validations = choices.length ? `<dataValidations count="${choices.length}">${choices.join("")}</dataValidations>` : "";
   return `${HEAD}<worksheet ${NS}><sheetViews><sheetView${first ? ' tabSelected="1"' : ""} workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths

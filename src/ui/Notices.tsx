@@ -28,7 +28,7 @@ export function Notices() {
       <ul className={l.todos}>
         {list.slice(0, 10).map((n) => {
           const item = stock.items.get(n.item);
-          const open = () => void nav.push(n.kind === "依頼" ? { page: "reorder" } : { page: item?.kind === "消耗品" ? "supplies" : "reorder", ...(item?.kind === "消耗品" ? { id: n.item } : {}) });
+          const open = () => void nav.push(n.kind === "依頼" ? { page: "reorder" } : { page: "supplies", id: n.item });
           return (
             <li key={n.id}>
               <button onClick={open}>

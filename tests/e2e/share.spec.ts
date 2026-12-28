@@ -18,7 +18,7 @@ async function owner(page: Page, google: Google): Promise<void> {
 async function share(page: Page, address: string): Promise<void> {
   await go(page, "設定");
   await page.getByLabel("共有する人の Google アカウント").fill(address);
-  await page.getByRole("button", { name: "試薬の台帳を共有する" }).click();
+  await page.getByRole("button", { name: "消耗品の台帳を共有する" }).click();
   await expect(page.getByRole("dialog")).toContainText("単価、業者、注文日、メモも見えます");
   await page.getByRole("dialog").getByRole("button", { name: "共有する" }).click();
   await expect(page.getByRole("button", { name: `${address}の共有をやめる` })).toBeVisible();
@@ -31,7 +31,7 @@ async function join(browser: Browser, host: FakeGoogle, address: string, size: {
   const page = await context.newPage();
   await page.clock.setFixedTime(NOW);
   await page.goto(/\/#join=\S+/.exec(host.mails.findLast((m) => m.to === address)!.text)![0]);
-  await expect(page.getByText("試薬の台帳が共有されています。")).toBeVisible();
+  await expect(page.getByText("消耗品の台帳が共有されています。")).toBeVisible();
   await page.getByRole("button", { name: "Google ドライブにつなぐ" }).click();
   await page.getByLabel("マスターパスワード").fill(PASSWORD);
   await page.getByLabel("もう一度").fill(PASSWORD);
@@ -63,7 +63,7 @@ test("招待した相手は、研究費を見ずに同じ試薬を使え、依�
   expect(Object.fromEntries(invite)).toMatchObject({ prompt: "consent", response_type: "token", scope: "https://www.googleapis.com/auth/drive.file" });
   // 相手には、研究費の名前がどこにも出ない
   const names = live(google.api, "funds", "研究費").map((r) => String(r["名前"]));
-  for (const name of ["ホーム", "研究費", "購入・支出", "購入候補", "再発注", "試薬", "消耗品", "備品", "設定"]) {
+  for (const name of ["ホーム", "研究費", "購入・支出", "購入候補", "再発注", "消耗品", "備品", "設定"]) {
     await go(p, name);
     const text = await p.locator("body").innerText();
     expect(names.filter((n) => text.includes(n)), name).toEqual([]);
@@ -77,8 +77,9 @@ test("招待した相手は、研究費を見ずに同じ試薬を使え、依�
   await p.screenshot({ path: info.outputPath("partner-home.png"), fullPage: true });
 
   // 相手が使い切って依頼 → 持ち主に知らせる
-  await go(p, "試薬");
-  await p.getByRole("row", { name: /R26-0042/ }).getByRole("button").click();
+  await go(p, "消耗品");
+  await p.getByRole("row", { name: /KOD One/ }).getByRole("button").click();
+  await p.getByRole("button", { name: /R26-0042/ }).click();
   await p.getByRole("button", { name: "使い切りを記録する" }).click();
   await p.getByRole("dialog").getByRole("button", { name: "再発注を依頼する" }).click();
   await expect.poll(() => live(google.api, "stock", "再発注の依頼").length).toBe(2);
@@ -105,13 +106,13 @@ test("招待した相手は、研究費を見ずに同じ試薬を使え、依�
   await expect(page.getByText("再発注の依頼はありません")).toBeVisible();
 
   // 届いた → 相手が買ったものとして、番号が続きになる
-  await go(p, "試薬");
+  await go(p, "消耗品");
   await p.getByRole("button", { name: "届いた品を登録する" }).click();
   await p.screenshot({ path: info.outputPath("partner-receive.png"), fullPage: true });
   await p.getByRole("button", { name: "KOD One PCR Master Mixが届いた" }).click();
   await p.getByRole("button", { name: "登録してラベルへ" }).click();
   await expect.poll(() => live(google.api, "stock", "試薬").filter((r) => r["買った人"] === "相手").map((r) => r["管理番号"])).toEqual(["R26-0050", "R26-0051"]);
-  await go(p, "試薬");
+  await go(p, "消耗品");
   await p.getByRole("button", { name: "届いた品を登録する" }).click();
   await expect(p.getByRole("button", { name: "KOD One PCR Master Mixが届いた" })).toHaveCount(0);
 

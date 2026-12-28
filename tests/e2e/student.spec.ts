@@ -135,6 +135,16 @@ test("受け口を準備し、学生が QR だけで記録し、依頼がメー�
   await t.getByRole("button", { name: "1つ取り出した" }).click();
   await expect(t.getByRole("status")).toContainText("1つ取り出しました");
   await check(t, "supply", info.outputPath("student-supply.png"));
+  // キットは、使った数で減る
+  google.api.edit("stock", "品目", google.api.records("stock", "品目").findIndex((r) => r["品名"] === "KOD One PCR Master Mix") + 1, { 中身の数: 100, 中身の単位: "回" });
+  await t.goto("about:blank");
+  await t.goto("/#R26-0043");
+  await t.getByLabel("使った数（回）").fill("30");
+  await check(t, "kit", info.outputPath("student-kit.png"));
+  await t.getByRole("button", { name: "使った数を記録する" }).click();
+  await expect(t.getByText("70 / 100回")).toBeVisible();
+  await t.getByRole("button", { name: "取り消す" }).click();
+  await expect(t.getByText("100 / 100回")).toBeVisible();
   expect(others).toEqual([]);
   expect(JSON.stringify(state.sent)).not.toContain("基盤");
 
@@ -153,7 +163,7 @@ test("受け口を準備し、学生が QR だけで記録し、依頼がメー�
   await page.getByRole("button", { name: "QR を作り直す" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "作り直す" }).click();
   await expect.poll(() => google.api.records("stock", "設定").find((r) => r["キー"] === "学生用の鍵")!["値"]).not.toBe(key);
-  await t.getByRole("button", { name: "1つ取り出した" }).click();
+  await t.getByRole("button", { name: "使った数を記録する" }).click();
   await expect(t.getByRole("alert")).toContainText("読み直してください");
   await phone.close();
 });

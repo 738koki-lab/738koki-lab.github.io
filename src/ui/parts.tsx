@@ -1,7 +1,7 @@
 /** 段階2からの画面で使う部品。 */
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { readBook, type Book, type Fund, type Status } from "../core/book";
-import { NAME_KEY, readStock, type Context, type Item, type Stock } from "../core/stock";
+import { editRow, readBook, type Book, type Fund, type Status } from "../core/book";
+import { innerText, NAME_KEY, readStock, type Context, type Item, type Stock } from "../core/stock";
 import type { Change, Copy, Part } from "../core/sync/model";
 import { dateJst, isoJst } from "../core/time";
 import { isIPhone, useWide } from "./device";
@@ -50,6 +50,27 @@ export async function cancel(id: string, label: string, undo: () => Part[]): Pro
   if (!(await engine.discard(id))) await engine.enqueue(`${label}（取り消し）`, undo());
   say("取り消しました");
 }
+/** 試薬と消耗品の台帳の変更を、元に戻す変更にする。足した行はごみ箱へ、直した列は前の値へ。もう発注した依頼には触れない */
+export function undoOf(changes: Change[]): Part[] {
+  const { copies } = engine.getSnapshot();
+  const at = isoJst(Date.now());
+  const back = changes.flatMap((x): (Change | null)[] => {
+    if (x.type === "setting") return [];
+    const row = copies.stock[x.sheet]?.rows.find((r) => r.id === x.id);
+    if (!row || (x.sheet === "再発注の依頼" && row.cells["状態"] !== "依頼中")) return [];
+    return [editRow(x.sheet, row, x.type === "add" ? { 削除日時: at } : Object.fromEntries(Object.keys(x.set).map((c) => [c, x.before[c] ?? null])))];
+  });
+  return [{ ledger: "stock", changes: back.filter((c) => c !== null) }];
+}
+/** 在庫の記録。下限を下回って依頼ができたら、それも伝える */
+export async function commitStock(item: Item, label: string, changes: Change[], text: string): Promise<string> {
+  const undo = () => undoOf(changes);
+  const op = await commit(label, [{ ledger: "stock", changes }], text, undo);
+  const asked = changes.find((x) => x.type === "add" && x.sheet === "再発注の依頼");
+  const made = asked?.type === "add" && context().stock.requests.find((r) => r.id === asked.id);
+  if (made) say(`${text}下限を下回ったので、${made.count}${item.unit}の再発注を依頼しました`, () => void cancel(op, label, undo));
+  return op;
+}
 /** 番号の要る登録ができるか（仕様 5.5） */
 export function useCanNumber(): boolean {
   const { connected } = useConnection();
@@ -58,7 +79,7 @@ export function useCanNumber(): boolean {
 }
 export const NEEDS_LINE = "番号を付けるため、Google につながっているときだけ登録できます。";
 export const missingItem = "（品目が見つかりません）";
-export const itemSub = (item: Item) => [item.model, item.size].filter(Boolean).join("　");
+export const itemSub = (item: Item) => [item.model, item.size, innerText(item)].filter(Boolean).join("　");
 
 export const todayJst = () => dateJst(Date.now());
 export const comma = (n: number) => n.toLocaleString("en-US");

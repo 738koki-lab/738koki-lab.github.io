@@ -5,8 +5,8 @@ import vectors from "../../docs/test-vectors.json";
 import { advise, suggestFund } from "../../src/core/advise";
 import { balance, readBook, todosOf, type Book } from "../../src/core/book";
 import { templateTables, toXlsx } from "../../src/core/export";
-import { IMPORT_SHEETS, importParts, readImport } from "../../src/core/import";
-import { assetAsk, assetClass, assetNumber, autoRequest, moveStock, orderMail, mailto, noticesOf, onHand, ordersOf, readStock, receive, requestReason, seenAfter, splitAmount, stockTodos, unitPrice, type Context } from "../../src/core/stock";
+import { IMPORT_KINDS, IMPORT_SHEETS, IMPORT_TITLES, importParts, readImport, type ImportColumn } from "../../src/core/import";
+import { assetAsk, assetClass, assetNumber, autoRequest, finishReagent, moveStock, orderMail, mailto, noticesOf, onHand, ordersOf, placeOf, readStock, setLeft, stockLeft, receive, requestReason, seenAfter, splitAmount, stockTodos, unitPrice, type Context } from "../../src/core/stock";
 import { overlay, type Cells, type Copy, type Part, type Row } from "../../src/core/sync/model";
 import { readXlsx } from "../../src/core/xlsx-read";
 
@@ -118,7 +118,7 @@ test("届いた品：番号の要る行を作り、足りない分を分け、�
   const r = receive(
     c,
     [
-      { ...base, spend: get("s1"), got: 2, amount: 6667, rest: "later", manage: { to: "new", kind: "試薬", kucrs: true } },
+      { ...base, spend: get("s1"), got: 2, amount: 6667, rest: "later", manage: { to: "new", kind: "試薬", kucrs: true, unit: "本", inner: null, innerUnit: "", place: "" } },
       { ...base, spend: get("s2"), got: 1, amount: 462_000, inspected: true, manage: { to: "none" }, asset: "少額資産" },
       { ...base, spend: get("s3"), got: 5, amount: 24_750, manage: { to: "item", id: "tip" } },
     ],
@@ -148,17 +148,20 @@ test("注文のメール", () => {
 test("ひな形は、書いてそのまま読み取れる", async () => {
   const tables = templateTables();
   if (process.env["TEMPLATE_OUT"]) writeFileSync(process.env["TEMPLATE_OUT"], toXlsx(tables));
-  expect(tables.map((t) => t.name)).toEqual(["使い方", "試薬", "消耗品", "備品"]);
+  expect(tables.map((t) => t.name)).toEqual(["使い方", "1本ずつ管理", "数だけ管理", "備品"]);
   // 説明の例を、そのまま1行書いた形
-  for (const t of tables.slice(1)) t.rows = [IMPORT_SHEETS[t.name as "試薬"].map((c) => (c.type === "date" ? String(c.example).replaceAll("/", "-") : c.example))];
+  for (const t of tables.slice(1)) t.rows = [(IMPORT_SHEETS[IMPORT_KINDS.find((k) => IMPORT_TITLES[k] === t.name)!] as ImportColumn[]).map((c) => (c.type === "date" ? String(c.example).replaceAll("/", "-") : c.example))];
   const c = context({ 品目: sheet([]) }, { 研究費: sheet([fund("基盤B", {})]), 業者: sheet([row({ 名前: "代理店A", 請求書も要る: "いいえ" })]) });
   const plan = readImport(await readXlsx(toXlsx(tables)), c.stock, c.book);
-  expect([plan.problems, plan.notes]).toEqual([[], []]);
+  expect([plan.problems, plan.notes]).toEqual([[], ["保管場所「冷蔵庫1」「棚A」を、新しく足します。書き間違いがないか確かめてください。"]]);
   const r = importParts(plan, c);
   expect([r.reagents.length, r.supplies.length]).toEqual([3, 1]);
   const stock = readStock(apply({}, r.parts, "stock"));
   const [item] = [...stock.items.values()].filter((i) => i.kind === "試薬");
-  expect(item).toMatchObject({ name: "脱イオンホルムアミド", hazards: ["生殖毒性"], kucrs: true, price: 8400, unit: "本" });
+  expect(item).toMatchObject({ name: "DNA 抽出キット", kucrs: true, price: 8400, unit: "箱", inner: 96, innerUnit: "prep", low: 3 });
+  expect(stock.reagents.map((x) => x.left).sort()).toEqual([40, 96, 96]);
+  expect(stock.places.map((p) => p.name)).toEqual(["冷蔵庫1", "棚A"]);
+  expect(placeOf(stock, stock.reagents[0]!)).toBe("冷蔵庫1");
   expect(stock.reagents.map((x) => x.opened).sort()).toEqual(["2026-11-20", null, null]);
   expect(stock.reagents.every((x) => x.kucrsIn === today && x.delivered === "2026-10-02")).toBe(true);
   const supply = [...stock.items.values()].find((i) => i.kind === "消耗品")!;
@@ -187,12 +190,12 @@ test("取り込み：読めないところを、行と列で知らせる", () =>
     c.book,
   );
   expect(plan.problems.map((p) => `${p.sheet}${p.row}:${p.text}`)).toEqual([
-    "試薬2:「KUCRS」の「?」を読めません。要る、要らないから選んでください。",
-    "試薬2:「開封中の数」を入れた行には、「開封日」が要ります。",
-    "試薬4:「単位」が空です。",
-    "試薬4:「未開封の数」の「1.5」を読めません。整数で入れてください。",
-    "試薬4:「未開封の数」か「開封中の数」に、1以上を入れてください。",
-    "消耗品1:見出しの「単位」「いまの在庫」がありません。1行目の見出しは変えずに使ってください。",
+    "1本ずつ管理2:「KUCRS」の「?」を読めません。要る、要らないから選んでください。",
+    "1本ずつ管理2:「開封中の数」を入れた行には、「開封日」が要ります。",
+    "1本ずつ管理4:「単位」が空です。",
+    "1本ずつ管理4:「未開封の数」の「1.5」を読めません。整数で入れてください。",
+    "1本ずつ管理4:「未開封の数」か「開封中の数」に、1以上を入れてください。",
+    "数だけ管理1:見出しの「単位」「いまの在庫」がありません。1行目の見出しは変えずに使ってください。",
     "備品2:「資産番号」の「Z1」は、英字1文字と数字9桁の形ではありません。",
     "備品4:資産番号 Z000012345 が、3行目と重なっています。",
     "備品3:研究費「ない」が、アプリにありません。空にするか、名前を合わせてください。",
@@ -248,4 +251,32 @@ test("お知らせは、ほかの人の依頼とすべての発注。遅れて�
   // 確かめたあとに、それより前の日時の依頼が、オフラインだった端末から届く
   const later = book(mine, request("b", { 状態: "発注済み", 発注した人: "me@example.com", 発注日時: `${today}T10:00:00+09:00`, 発注日: today }), request("late", { 依頼日時: `${today}T08:00:00+09:00` }));
   expect(noticesOf(later, seen).map((x) => x.id)).toEqual(["発注:b", "依頼:late"]);
+});
+
+test("1本ずつの在庫と下限。中身を数える品は、残りの合計で見る", () => {
+  const item = (cells: Cells) => row({ ID: "kit", 種類: "試薬", 品名: "キット", 単位: "箱", KUCRS: "要らない", ...cells });
+  const piece = (ID: string, cells: Cells = {}) => row({ ID, 品目ID: "kit", ...cells });
+  const start = (own: Cells, ...pieces: Row[]) => context({ 品目: sheet([item(own)]), 試薬: sheet(pieces) });
+  const asked = (c: Context, changes: Part["changes"]) => readStock(overlay({ 品目: c.stock.items.get("kit") && sheet([c.stock.items.get("kit")!.row]), 試薬: sheet(c.stock.reagents.map((r) => r.row)), 消耗品の出入り: sheet(c.stock.moves.map((m) => m.row)) } as Copy, "stock", [{ id: "x", createdAt: 0, label: "", parts: [{ ledger: "stock", changes }] }]));
+  // 本数で見る。2本を下回ると依頼
+  const plain = start({ 下限: 2 }, piece("a", { 開封日: "2026-12-01" }), piece("b"));
+  expect(stockLeft(plain.stock, plain.stock.items.get("kit")!)).toBe(2);
+  const after = asked(plain, finishReagent(plain, plain.stock.reagents.find((r) => r.id === "a")!));
+  expect(after.requests).toMatchObject([{ cause: "下限", count: 2 }]);
+  // 中身で見る。あとから中身の数を決めた品は、その数が入っていたとみなす
+  const kit = start({ 下限: 24, 中身の数: 96, 中身の単位: "prep" }, piece("a"), piece("b", { 中身の数: 50 }));
+  const a = kit.stock.reagents.find((r) => r.id === "a")!;
+  expect(stockLeft(kit.stock, kit.stock.items.get("kit")!)).toBe(146);
+  const used = asked(kit, setLeft(kit, a, 88, "使った"));
+  expect(used.reagents.find((r) => r.id === "a")).toMatchObject({ left: 88, opened: today, finished: null });
+  expect(used.requests).toEqual([]);
+  expect(asked(kit, setLeft(kit, a, 0, "数え直した")).reagents.find((r) => r.id === "a")).toMatchObject({ left: 0, finished: today });
+  expect(setLeft(kit, a, 96, "数え直した")).toEqual([]);
+  // 箱の数（1）は、下限の 24 prep を使わない
+  const low = start({ 下限: 200, 中身の数: 96, 中身の単位: "prep" }, piece("a"), piece("b"));
+  expect(asked(low, setLeft(low, low.stock.reagents[0]!, 90, "使った")).requests).toMatchObject([{ count: 1 }]);
+  // 2台が同時に使って負になっても、残りは 0 と数え、数え直すと合う
+  const over = context({ 品目: sheet([item({ 中身の数: 5, 中身の単位: "本" })]), 試薬: sheet([piece("a", { 開封日: today })]), 消耗品の出入り: sheet([row({ 品目ID: "kit", 試薬ID: "a", 増減: -4 }), row({ 品目ID: "kit", 試薬ID: "a", 増減: -3 })]) });
+  expect(over.stock.reagents[0]!.left).toBe(0);
+  expect(asked(over, setLeft(over, over.stock.reagents[0]!, 2, "数え直した")).reagents[0]!.left).toBe(2);
 });

@@ -1,6 +1,6 @@
 /** 学生用の画面と、受け口のスクリプトの間でやりとりする形（仕様 10.3）。 */
 /** 受け口の決まりが変わったら上げる。アプリは、古い受け口を見つけたら貼り直しを頼む */
-export const SCRIPT_VERSION = 1;
+export const SCRIPT_VERSION = 2;
 
 export type Ask = { key: string; number: string } & (
   | { do: "ping" }
@@ -8,8 +8,9 @@ export type Ask = { key: string; number: string } & (
   | { do: "open"; name: string; op: string }
   | { do: "finish"; name: string; op: string }
   | { do: "take"; name: string; op: string }
+  | { do: "use"; name: string; op: string; count: number }
   | { do: "request"; name: string; op: string; count: number; note: string }
-  | { do: "undo"; name: string; op: string; target: string }
+  | { do: "undo"; name: string; op: string; target: string; was: Card["state"] }
 );
 interface Told {
   by: string;
@@ -19,6 +20,7 @@ interface Told {
 /** 学生に見せるもの。単価、業者、注文日、研究費は入れない */
 export interface Card {
   number: string;
+  /** 試薬は「1本ずつ管理」、消耗品は「数だけ管理」 */
   kind: "試薬" | "消耗品";
   name: string;
   sub: string;
@@ -26,7 +28,10 @@ export interface Card {
   hazards: string[];
   sds: string;
   state: "未開封" | "開封中" | "使い切り" | "廃棄" | null;
-  /** 試薬は未開封の数、消耗品は在庫 */
+  place: string;
+  /** この1本の中身。数えない品目では null */
+  inner: { left: number; full: number; unit: string } | null;
+  /** 1本ずつ管理するものは未開封の数、数だけ管理するものは在庫 */
   left: number;
   /** 再発注する数の初期値 */
   count: number;

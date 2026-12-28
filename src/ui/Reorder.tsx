@@ -74,7 +74,7 @@ export function Reorder() {
         groups.map(([vendor, rows]) => <Group key={vendor} vendor={vendor} rows={rows} setCount={(id, n) => setCounts({ ...counts, [id]: n })} />)
       ) : (
         <section className={s.card}>
-          <p>再発注の依頼はありません。試薬を使い切ったときや、消耗品が下限を下回ったときに出ます。</p>
+          <p>再発注の依頼はありません。使い切ったときや、下限を下回ったときに出ます。</p>
         </section>
       )}
     </>
